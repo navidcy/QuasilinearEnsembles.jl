@@ -1,5 +1,11 @@
 # QuasilinearEnsembles.jl
 
+[![CI](https://github.com/navidcy/QuasilinearEnsembles.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/navidcy/QuasilinearEnsembles.jl/actions/workflows/CI.yml)
+[![Documentation](https://github.com/navidcy/QuasilinearEnsembles.jl/actions/workflows/Documentation.yml/badge.svg?branch=main)](https://github.com/navidcy/QuasilinearEnsembles.jl/actions/workflows/Documentation.yml)
+[![docs: dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://navidcy.github.io/QuasilinearEnsembles.jl/dev/)
+[![Julia 1.10+](https://img.shields.io/badge/julia-1.10%2B-9558B2.svg)](https://julialang.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 Ensemble quasilinear (QL) and generalised quasilinear (GQL) simulations, a form of statistical state dynamics (SSD), built on [Oceananigans.jl](https://github.com/CliMA/Oceananigans.jl).
 
 The flow is split by a projection `P` into a coherent part and eddies. The eddies are an ensemble of `N` members, each linearised about the coherent flow. Their ensemble-averaged flux drives the coherent flow. Available projections:
@@ -12,6 +18,39 @@ The flow is split by a projection `P` into a coherent part and eddies. The eddie
 | `RotationalAverage(n)` | wavenumbers m ∈ nℤ (n-gons) | planned (M3) |
 
 Target grids are `LatitudeLongitudeGrid`, including polar caps, and `YinYangGrid`, on CPU and GPU.
+
+## Installation
+
+The package is not registered yet:
+
+```julia
+using Pkg
+Pkg.add(url="https://github.com/navidcy/QuasilinearEnsembles.jl")
+```
+
+## Quick example
+
+```julia
+using Oceananigans, QuasilinearEnsembles
+
+grid = LatitudeLongitudeGrid(size=(64, 16, 1), longitude=(0, 360), latitude=(60, 85),
+                             z=(-1, 0), topology=(Periodic, Bounded, Bounded))
+
+f, Pf = CenterField(grid), CenterField(grid)
+set!(f, (λ, φ, z) -> cosd(φ) + sind(6λ) * sind(2φ))
+
+project!(Pf, ZonalMean(), f)       # coherent part: the zonal mean
+complement!(f, ZonalMean(), Pf)    # eddies: f ← (I - P) f
+```
+
+## Documentation
+
+The [documentation](https://navidcy.github.io/QuasilinearEnsembles.jl/dev/) covers the theory (projected QL/GQL on the sphere and the S3T closure), the projections and the API. To build it locally:
+
+```sh
+julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+julia --project=docs docs/make.jl
+```
 
 ## Milestones
 
