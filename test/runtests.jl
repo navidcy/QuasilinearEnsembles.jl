@@ -2,7 +2,8 @@ using QuasilinearEnsembles
 using Oceananigans
 using Test
 
-const arch = CPU()
+# Set QLE_ARCH=GPU (with CUDA loaded) to run the suite on a GPU, as gadi/gpu_tests.jl does.
+const arch = get(ENV, "QLE_ARCH", "CPU") == "GPU" ? GPU() : CPU()
 
 polar_cap(arch; Nλ=32, Nφ=16) = LatitudeLongitudeGrid(arch;
                                                     size = (Nλ, Nφ, 1),

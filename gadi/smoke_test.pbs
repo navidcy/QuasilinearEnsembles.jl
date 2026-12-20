@@ -1,0 +1,17 @@
+#!/bin/bash
+#PBS -N qle-smoke
+#PBS -q gpuvolta
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=90GB
+#PBS -l jobfs=10GB
+#PBS -l walltime=01:00:00
+#PBS -l storage=gdata/PROJECT_CODE+scratch/PROJECT_CODE
+#PBS -l wd
+#PBS -j oe
+#
+# Replace PROJECT_CODE above with your NCI project (PBS does not expand variables in
+# directives), then from the repository root: qsub gadi/smoke_test.pbs
+source gadi/env.sh
+nvidia-smi
+julia --project=gadi gadi/gpu_tests.jl
