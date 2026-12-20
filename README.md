@@ -43,6 +43,12 @@ project!(Pf, ZonalMean(), f)       # coherent part: the zonal mean
 complement!(f, ZonalMean(), Pf)    # eddies: f ← (I - P) f
 ```
 
+The flow splits exactly into its coherent part and its eddies, `f = P f + (I − P) f`:
+
+![f = Pf + (I − P)f on a polar cap](docs/src/assets/projection.png)
+
+The figure is made by [`docs/readme_figure.jl`](docs/readme_figure.jl) with [Makie](https://docs.makie.org).
+
 ## Documentation
 
 The [documentation](https://navidcy.github.io/QuasilinearEnsembles.jl/dev/) covers the theory (projected QL/GQL on the sphere and the S3T closure), the projections and the API. To build it locally:
