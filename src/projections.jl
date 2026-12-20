@@ -1,5 +1,25 @@
 using Oceananigans
 using Oceananigans.Fields: AbstractField
+using Oceananigans.MultiRegion: MultiRegionField, MultiRegionGrids, getregion, number_of_regions
+
+# Elementwise helpers that also work on multi-region fields (for example on a
+# `YinYangGrid`), where broadcasting over the whole field is not supported.
+copy_data!(out::AbstractField, f::AbstractField) = (parent(out) .= parent(f); out)
+subtract_data!(a::AbstractField, b::AbstractField) = (parent(a) .-= parent(b); a)
+
+function copy_data!(out::MultiRegionField, f::MultiRegionField)
+    for r in 1:number_of_regions(out.grid)
+        parent(getregion(out, r)) .= parent(getregion(f, r))
+    end
+    return out
+end
+
+function subtract_data!(a::MultiRegionField, b::MultiRegionField)
+    for r in 1:number_of_regions(a.grid)
+        parent(getregion(a, r)) .-= parent(getregion(b, r))
+    end
+    return a
+end
 
 """
     AbstractProjection
@@ -34,10 +54,7 @@ Write `P(field)` into `out`. `out` and `field` live on the same grid and locatio
 """
 function project! end
 
-function project!(out::AbstractField, ::EnsembleMean, field::AbstractField)
-    parent(out) .= parent(field)
-    return out
-end
+project!(out::AbstractField, ::EnsembleMean, field::AbstractField) = copy_data!(out, field)
 
 function project!(out::AbstractField, ::ZonalMean, field::AbstractField)
     # Area-weighted average over the zonal direction. On a latitude-longitude grid the
@@ -48,6 +65,10 @@ function project!(out::AbstractField, ::ZonalMean, field::AbstractField)
     return out
 end
 
+project!(out::MultiRegionField, ::ZonalMean, field::MultiRegionField) =
+    throw(ArgumentError("ZonalMean is not yet supported on multi-region grids (e.g. YinYangGrid); " *
+                        "it needs a remap to a LatitudeLongitudeGrid (planned for M4)."))
+
 """
     complement!(field, P::AbstractProjection, scratch)
 
@@ -56,6 +77,5 @@ with the same location as `field`, used to hold `P(field)`.
 """
 function complement!(field::AbstractField, P::AbstractProjection, scratch::AbstractField)
     project!(scratch, P, field)
-    parent(field) .-= parent(scratch)
-    return field
+    return subtract_data!(field, scratch)
 end
