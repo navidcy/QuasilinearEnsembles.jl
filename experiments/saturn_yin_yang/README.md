@@ -59,7 +59,12 @@ SATURN_ARCH=CPU SATURN_NPHI=48 SATURN_STOP_DAYS=1 julia --project=experiments/sa
 
 # Figures: polar PV maps, zonal-mean wind, and the time–wavenumber power of η near each jet
 julia --project=experiments/saturn_yin_yang experiments/saturn_yin_yang/analyze.jl saturn_yin_yang.jld2
+
+# Animation: vorticity on the sphere, camera from the (labelled) north pole to the south pole
+julia -t 8 --project=experiments/saturn_yin_yang experiments/saturn_yin_yang/animate.jl saturn_yin_yang.jld2
 ```
+
+On Gadi, `saturn.pbs` runs the simulation on one V100, then the analysis and the animation.
 
 The other environment variables are listed at the top of `saturn.jl`:
 
