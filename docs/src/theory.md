@@ -14,7 +14,7 @@ where ``u`` is the state (for example velocity and free-surface height), ``\math
 N(u, u) = N(U, U) + \underbrace{N(U, u') + N(u', U)}_{\text{mean–eddy}} + \underbrace{N(u', u')}_{\text{eddy–eddy}} .
 ```
 
-The generalised quasilinear system [SrinivasanYoung2012, Constantinou2014, Marston2016](@cite) keeps, in each equation, only the interactions that are linear in the eddies or that feed back on the coherent flow:
+The generalised quasilinear system [SrinivasanYoung2012, Constantinou2014, Constantinou2016, Marston2016](@cite) keeps, in each equation, only the interactions that are linear in the eddies or that feed back on the coherent flow:
 
 ```math
 \partial_t U = \mathcal{L} U + P\left[N(U, U) + \langle N(u', u')\rangle\right] + PF ,
@@ -24,7 +24,7 @@ The generalised quasilinear system [SrinivasanYoung2012, Constantinou2014, Marst
 \partial_t u'_n = \mathcal{L} u'_n + (I-P)\left[N(U, u'_n) + N(u'_n, U)\right] + (I-P)F + \sqrt{\varepsilon}\,(I-P)\,\xi_n .
 ```
 
-Here ``\langle\cdot\rangle`` averages over the ``N`` ensemble members ``u'_n``, each with independent white-in-time forcing ``\xi_n``. The eddy equation is linear in ``u'_n`` about the coherent flow ``U``. The eddy–eddy term ``(I-P)N(u', u')`` is dropped, and ``N(u', u')`` acts only through its projection, the eddy flux that drives ``U``. When ``P`` is the zonal mean, ``P[N(U, u')+N(u', U)]`` vanishes identically; for other projections it is dropped, as in GQL [Marston2016](@cite).
+Here ``\langle\cdot\rangle`` averages over the ``N`` ensemble members ``u'_n``, each with independent white-in-time forcing ``\xi_n``. The eddy equation is linear in ``u'_n`` about the coherent flow ``U``. The eddy–eddy term ``(I-P)N(u', u')`` is dropped, and ``N(u', u')`` acts only through its projection, the eddy flux that drives ``U``. When ``P`` is the zonal mean, ``P[N(U, u')+N(u', U)]`` vanishes identically; for other projections it is dropped, as in projected S3T [Constantinou2016](@cite) and GQL [Marston2016](@cite).
 
 If ``N`` conserves energy, so that ``\langle w, N(w, w)\rangle = 0`` for every state ``w``, and ``P`` is orthogonal (self-adjoint) in the energy inner product, the exchange terms cancel:
 
