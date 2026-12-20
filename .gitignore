@@ -33,3 +33,4 @@ JuliaLocalPreferences.toml
 
 # Julia
 Manifest.toml
+docs/build/
