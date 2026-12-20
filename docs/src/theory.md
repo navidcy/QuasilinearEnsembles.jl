@@ -20,8 +20,8 @@ In the package the same splitting is applied to the momentum equations of Oceana
 
 | ``P`` | Coherent flow | Limit |
 |---|---|---|
-| zonal mean | ``m = 0`` | S3T/CE2 for zonal jets |
-| zonal cutoff ``\lvert m\rvert \le K`` | low zonal wavenumbers | GQL ([Marston et al. 2016](https://doi.org/10.1103/PhysRevLett.116.214501)); projected S3T ([Constantinou et al. 2016](https://doi.org/10.1175/JAS-D-15-0288.1)) |
+| zonal mean | ``m = 0`` | S3T [FarrellIoannou2003](@cite) / CE2 [SrinivasanYoung2012](@cite) for zonal jets |
+| zonal cutoff ``\lvert m\rvert \le K`` | low zonal wavenumbers | projected S3T [Constantinou2016](@cite); GQL [Marston2016](@cite) |
 | rotational average over ``n`` copies | ``m \in n\mathbb{Z}`` | ``n``-gon coherent structures |
 | identity, with an ensemble mean | any coherent structure | ensemble-mean SSD |
 

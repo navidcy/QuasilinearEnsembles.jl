@@ -52,7 +52,7 @@ The eddies have the same size and shape at the equator and at the pole. A latitu
 
 ## Forcing concentrated in a latitude band
 
-An `envelope(λ, φ)` multiplies ``\psi_f``. That concentrates the forcing in a band, as in the jet experiments of Farrell & Ioannou (2017) for Saturn's north polar jet. Below, the forcing is confined to a Gaussian band centred at 74°N with an e-folding half-width of 8°:
+An `envelope(λ, φ)` multiplies ``\psi_f``. That concentrates the forcing in a band, as in the jet experiments of [FarrellIoannou2017](@citet) for Saturn's north polar jet. Below, the forcing is confined to a Gaussian band centred at 74°N with an e-folding half-width of 8°:
 
 ```@example forcing
 band(λ, φ) = exp(-((φ - 74) / 8)^2)
