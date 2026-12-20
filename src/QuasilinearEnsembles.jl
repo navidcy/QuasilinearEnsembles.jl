@@ -13,8 +13,10 @@ module QuasilinearEnsembles
 
 export AbstractProjection, EnsembleMean, ZonalMean, project!, complement!
 export Linearized
+export RingForcing, apply_stochastic_forcing!, kinetic_energy
 
 include("projections.jl")
 include("linearized_advection.jl")
+include("stochastic_forcing.jl")
 
 end # module
