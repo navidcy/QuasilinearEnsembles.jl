@@ -2,6 +2,7 @@ using Oceananigans
 using Oceananigans.Advection: EnergyConserving
 using Oceananigans.BoundaryConditions: fill_halo_regions!
 using Oceananigans.MultiRegion: getregion, number_of_regions, MultiRegionGrids
+using Oceananigans.MultiRegion: latitude_longitude_grid, remap!, yin_yang_remapping
 using Oceananigans.Operators: δxᶜᶠᶜ, δyᶠᶜᶜ, Δxᶜᶠᶜ, Δyᶠᶜᶜ
 using Oceananigans.TimeSteppers: update_state!
 using QuasilinearEnsembles
@@ -29,9 +30,20 @@ function set_streamfunction!(model, ψ_function)
     ψ = Field{Face, Face, Center}(grid)
     set!(ψ, ψ_function)
     fill_halo_regions!(ψ)
-    u = compute!(Field(KernelFunctionOperation{Face, Center, Center}(u_from_ψ, grid, ψ)))
-    v = compute!(Field(KernelFunctionOperation{Center, Face, Center}(v_from_ψ, grid, ψ)))
-    set!(model, u = u, v = v)
+    if grid isa MultiRegionGrids  # panel by panel: the difference is coordinate free
+        u, v = model.velocities
+        for r in 1:number_of_regions(grid)
+            panel, ψr = getregion(grid, r), getregion(ψ, r)  # CPU only: indexes arrays directly
+            Nx, Ny, _ = size(panel)
+            interior(getregion(u, r), :, :, 1) .= [u_from_ψ(i, j, 1, panel, ψr) for i in 1:Nx, j in 1:Ny]
+            interior(getregion(v, r), :, :, 1) .= [v_from_ψ(i, j, 1, panel, ψr) for i in 1:Nx, j in 1:Ny]
+        end
+        fill_halo_regions!((u, v))
+    else
+        u = compute!(Field(KernelFunctionOperation{Face, Center, Center}(u_from_ψ, grid, ψ)))
+        v = compute!(Field(KernelFunctionOperation{Center, Face, Center}(v_from_ψ, grid, ψ)))
+        set!(model, u = u, v = v)
+    end
     return model
 end
 
@@ -231,5 +243,61 @@ zonal_anomaly_size(f) = (x = Array(interior(f)); maximum(abs, x .- sum(x, dims =
                      for r in 1:number_of_regions(grid)]
             @test maximum(maximum(abs, t) for t in total) ≤ 1e-12 * max_abs(model.members[1].velocities[name])
         end
+    end
+
+    @testset "A Yin-Yang run matches a lat-lon run in mid-latitudes" begin
+        # The eddy-driven change of the zonal-mean zonal flow, from the same initial jet and
+        # eddies, on a lat-lon grid (walls at ±80°) and on a Yin-Yang grid. Fields vanish
+        # poleward of 75°, so the walls play no role.
+        taper(φ) = abs(φ) < 75 ? cosd(90φ / 75)^2 : 0.0
+        ψ_jet(λ, φ, z) = -2e7 * taper(φ) * sind(2φ)
+        ψ_eddy(n) = (λ, φ, z) -> 2e6 * taper(φ) * sind((4 + n) * λ + 3φ + 40n) * cosd(φ)
+        latitudes = vcat(-60:2.5:-20, 20:2.5:60)
+
+        interpolate(x, y, t) = (j = searchsortedlast(x, t); w = (t - x[j]) / (x[j+1] - x[j]); (1 - w) * y[j] + w * y[j+1])
+
+        function eastward_zonal_mean(model)
+            grid, U = model.grid, model.coherent.velocities
+            if grid isa MultiRegionGrids
+                latlon = latitude_longitude_grid(grid; size = (4, 2) .* size(getregion(grid, 1), 2))
+                uₑ, vₑ = CenterField(latlon), CenterField(latlon)
+                remap!((uₑ, vₑ), (U.u, U.v), yin_yang_remapping(uₑ, (U.u, U.v)))
+                u, φ = Array(interior(uₑ))[:, :, 1], φnodes(latlon, Center(), Center(), Center())
+            else
+                u, φ = Array(interior(U.u))[:, :, 1], φnodes(grid, Center(), Center(), Center())
+            end
+            ū = vec(sum(u, dims = 1)) ./ size(u, 1)
+            return [interpolate(Array(φ), ū, t) for t in latitudes]
+        end
+
+        function eddy_driven_change(grid)
+            final = map((true, false)) do eddies
+                model = EnsembleQLModel(grid; ensemble_size = 2, projection = ZonalMean(),
+                                        momentum_advection = VectorInvariant(), model_kwargs...)
+                set_streamfunction!(model.coherent, ψ_jet)
+                eddies && for (n, member) in enumerate(model.members)
+                    set_streamfunction!(member, ψ_eddy(n))
+                end
+                initialize_ensemble!(model)
+                for _ in 1:40
+                    time_step!(model, 600)
+                end
+                eastward_zonal_mean(model)
+            end
+            return final[1] .- final[2]
+        end
+
+        rms(x) = sqrt(sum(abs2, x) / length(x))
+        errors = map(((96, 16), (192, 32))) do (Nλ, Nφ)
+            latlon = LatitudeLongitudeGrid(arch; size = (Nλ, Nλ ÷ 2, 1), longitude = (0, 360),
+                                           latitude = (-80, 80), z = (-1, 0))
+            yinyang = YinYangGrid(arch; size = (3Nφ, Nφ, 1), z = (-1, 0))
+            a, b = eddy_driven_change(latlon), eddy_driven_change(yinyang)
+            @test rms(a) > 0
+            rms(a .- b) / rms(a)
+        end
+        @info "Yin-Yang versus lat-lon: relative rms difference of the eddy-driven mean-flow change" errors
+        @test errors[2] < 0.15
+        @test errors[2] < errors[1] / 2
     end
 end
