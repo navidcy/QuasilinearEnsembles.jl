@@ -194,9 +194,27 @@ zonal_anomaly_size(f) = (x = Array(interior(f)); maximum(abs, x .- sum(x, dims =
         @test zonal_anomaly_size(model.coherent.velocities.u) ≤ 1e-12 * max_abs(model.coherent.velocities.u)
     end
 
+    @testset "YinYangGrid with ZonalMean" begin
+        grid = YinYangGrid(arch; size = (48, 16, 1), z = (-1, 0))
+        forcing = RingForcing(grid; forcing_wavenumber = 6, energy_injection_rate = 1e-6, rng = Random.Xoshiro(3))
+        model = EnsembleQLModel(grid; ensemble_size = 2, projection = ZonalMean(),
+                                stochastic_forcing = forcing, model_kwargs...)
+        set!(model.coherent, u = (λ, φ, z) -> 10 * cosd(φ), v = (λ, φ, z) -> 0)
+        for _ in 1:3
+            time_step!(model, 600)
+        end
+        @test max_abs(model.eddy_flux.u) > 0
+        @test all(isfinite, Iterators.flatten(region_arrays(model.coherent.velocities.u)))
+
+        # The members hold no zonal mean, up to the interpolation error of the projection.
+        u′, v′ = model.members[1].velocities
+        su, sv = similar(u′), similar(v′)
+        project_vector!(su, sv, ZonalMean(), u′, v′)
+        @test max_abs(su) < 0.1 * max_abs(u′)
+    end
+
     @testset "YinYangGrid with EnsembleMean" begin
         grid = YinYangGrid(arch; size = (48, 16, 1), z = (-1, 0))
-        @test_throws ArgumentError EnsembleQLModel(grid; ensemble_size = 2, model_kwargs...)
 
         forcing = RingForcing(grid; forcing_wavenumber = 6, energy_injection_rate = 1e-6, rng = Random.Xoshiro(2))
         model = EnsembleQLModel(grid; ensemble_size = 3, projection = EnsembleMean(),

@@ -17,7 +17,7 @@ The flow is split by a projection `P` into a coherent part and eddies. The eddie
 | `ZonalCutoff(K)` | zonal wavenumbers \|m\| ≤ K (GQL) | M3 |
 | `RotationalAverage(n)` | wavenumbers m ∈ nℤ (n-gons) | M3 |
 
-Target grids are `LatitudeLongitudeGrid`, including polar caps, and `YinYangGrid`, on CPU and GPU.
+Target grids are `LatitudeLongitudeGrid`, including polar caps, and `YinYangGrid`, on CPU and GPU. On `YinYangGrid` the spatial projections work through a latitude–longitude remap, so they are exact only up to (second-order) interpolation error.
 
 ## Installation
 

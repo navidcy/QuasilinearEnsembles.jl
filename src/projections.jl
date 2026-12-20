@@ -125,10 +125,13 @@ Base.show(io::IO, P::AbstractProjection) = print(io, summary(P))
 const SpatialProjection = Union{ZonalMean, ZonalCutoff, RotationalAverage}
 
 # One method per projection, to avoid ambiguities with the single-region methods.
+# Yin-Yang grids go through a latitude-longitude remap (see yin_yang_projections.jl).
 for Projection in (:ZonalMean, :ZonalCutoff, :RotationalAverage)
-    @eval project!(out::MultiRegionField, P::$Projection, field::MultiRegionField) =
-        throw(ArgumentError("$(summary(P)) is not yet supported on multi-region grids (e.g. YinYangGrid); " *
-                            "it needs a remap to a LatitudeLongitudeGrid (planned for M4)."))
+    @eval function project!(out::MultiRegionField, P::$Projection, field::MultiRegionField)
+        is_yin_yang(field.grid) ||
+            throw(ArgumentError("$(summary(P)) supports multi-region grids only of the Yin-Yang kind."))
+        return project_yin_yang_scalar!(out, P, field)
+    end
 end
 
 """
