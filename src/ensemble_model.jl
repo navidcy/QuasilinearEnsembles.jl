@@ -83,8 +83,8 @@ function EnsembleQLModel(grid; ensemble_size,
     projection isa EnsembleMean && ensemble_size < 2 &&
         throw(ArgumentError("EnsembleMean needs ensemble_size ≥ 2: a single member equals its own mean."))
 
-    projection isa SpatialProjection && grid isa MultiRegionGrids &&
-        throw(ArgumentError("$(summary(projection)) is not yet supported on multi-region grids (e.g. YinYangGrid); use EnsembleMean()."))
+    projection isa SpatialProjection && grid isa MultiRegionGrids && !is_yin_yang(grid) &&
+        throw(ArgumentError("$(summary(projection)) supports multi-region grids only of the Yin-Yang kind."))
 
     eddy_flux = (u = XFaceField(grid), v = YFaceField(grid))
     forcing = (u = FieldForcing(eddy_flux.u), v = FieldForcing(eddy_flux.v))
@@ -139,18 +139,30 @@ end
 
 project_coherent!(model, ::EnsembleMean) = nothing
 
+# The horizontal velocities are projected together, as a vector (see `project_vector!`);
+# every other prognostic field is projected as a scalar.
+scalar_names(fields) = filter(name -> name ∉ (:u, :v), keys(fields))
+
 function project_coherent!(model, P)
-    for (name, q) in pairs(prognostic_fields(model.coherent))
-        s = model.scratch[name]
-        project!(s, P, q)
-        copy_data!(q, s)
+    fields, scratch = prognostic_fields(model.coherent), model.scratch
+    project_vector!(scratch.u, scratch.v, P, fields.u, fields.v)
+    copy_data!(fields.u, scratch.u)
+    copy_data!(fields.v, scratch.v)
+    for name in scalar_names(fields)
+        project!(scratch[name], P, fields[name])
+        copy_data!(fields[name], scratch[name])
     end
     return nothing
 end
 
 function complement_members!(model, P)
-    for member in model.members, (name, q′) in pairs(prognostic_fields(member))
-        complement!(q′, P, model.scratch[name])
+    scratch = model.scratch
+    for member in model.members
+        fields = prognostic_fields(member)
+        complement_vector!(fields.u, fields.v, P, scratch.u, scratch.v)
+        for name in scalar_names(fields)
+            complement!(fields[name], P, scratch[name])
+        end
     end
     return nothing
 end
@@ -239,12 +251,10 @@ end
 project_eddy_flux!(model, ::EnsembleMean) = nothing
 
 function project_eddy_flux!(model, P)
-    for name in (:u, :v)
-        F = model.eddy_flux[name]
-        s = model.scratch[name]
-        project!(s, P, F)
-        copy_data!(F, s)
-    end
+    F, scratch = model.eddy_flux, model.scratch
+    project_vector!(scratch.u, scratch.v, P, F.u, F.v)
+    copy_data!(F.u, scratch.u)
+    copy_data!(F.v, scratch.v)
     return nothing
 end
 
