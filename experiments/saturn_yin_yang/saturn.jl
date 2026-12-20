@@ -28,6 +28,7 @@
 # | `SATURN_OUTPUT_DAYS`| `1`     | output interval in Earth days                             |
 # | `SATURN_SEED`       | `1234`  | seed of the random initial perturbation                   |
 # | `SATURN_OUTPUT`     | `saturn_yin_yang` | output file prefix                             |
+# | `SATURN_FREE_SURFACE` | `split` | `split` (split-explicit) or `explicit` free surface      |
 
 using Oceananigans
 using Oceananigans.Units
@@ -45,6 +46,7 @@ stop_days  = parse(Float64, getenv("SATURN_STOP_DAYS", 300))
 out_days   = parse(Float64, getenv("SATURN_OUTPUT_DAYS", 1))
 seed       = parse(Int,     getenv("SATURN_SEED", 1234))
 prefix     = getenv("SATURN_OUTPUT", "saturn_yin_yang")
+free_surface_kind = getenv("SATURN_FREE_SURFACE", "split") # "split" or "explicit"
 
 arch isa GPU && @eval using CUDA
 
@@ -181,16 +183,44 @@ end
 # ## The model
 #
 # A single layer of fluid, as in the Yin-Yang example of Oceananigans: a
-# `HydrostaticFreeSurfaceModel` with one layer, no buoyancy, a `MutableVerticalDiscretization`
-# and an explicit free surface. Like Rostami et al. (2017) we add no explicit viscosity:
+# `HydrostaticFreeSurfaceModel` with one layer, no buoyancy and a `MutableVerticalDiscretization`
+# (z⋆), so the depth is H + η and the equations are the nonlinear shallow-water equations. Like Rostami et al. (2017) we add no explicit viscosity:
 # the upwinding of `WENOVectorInvariant` removes enstrophy at the grid scale.
+
+# ## Time step and free surface
+#
+# The smallest cells are on the panels' edges at ±45° panel latitude. Gravity waves travel at
+# √(gH) ≈ 720 m s⁻¹, five times faster than the fastest wind.
+#
+# * With an `ExplicitFreeSurface` (as in the Oceananigans Yin-Yang example) the whole model
+#   steps at the gravity-wave limit: waves plus wind cross 0.3 of the smallest cell per step.
+# * With a `SplitExplicitFreeSurface` (the default here; the Double Drake case of the same
+#   example uses it on a Yin-Yang grid) only the free surface and the depth-integrated
+#   velocity are substepped at the gravity-wave limit, and the expensive WENO advection
+#   steps with the wind: the fastest wind (150 m s⁻¹) crosses 0.3 of the smallest cell.
+#   The barotropic substeps span 2Δt, with a CFL of 0.7.
+
+Δφ = 90 / Nφ # approximate panel spacing in degrees
+Δx_min = saturn_radius * deg2rad(Δφ) * cosd(47)
+c = sqrt(g * H)
+
+if free_surface_kind == "explicit"
+    Δt = 0.3 * Δx_min / (c + 150)
+    free_surface = ExplicitFreeSurface(gravitational_acceleration = g)
+elseif free_surface_kind == "split"
+    Δt = 0.3 * Δx_min / 150
+    substeps = ceil(Int, 2Δt * c / (0.7 * Δx_min))
+    free_surface = SplitExplicitFreeSurface(; substeps, gravitational_acceleration = g, extend_halos = false)
+else
+    error("SATURN_FREE_SURFACE must be \"split\" or \"explicit\"; got \"$free_surface_kind\".")
+end
 
 grid = YinYangGrid(arch; size = (3Nφ, Nφ, 1), halo = (5, 5, 3), radius = saturn_radius,
                    z = MutableVerticalDiscretization((-H, 0)))
 
 model = HydrostaticFreeSurfaceModel(grid; buoyancy = nothing, tracers = (),
                                     coriolis = HydrostaticSphericalCoriolis(rotation_rate = Ω),
-                                    free_surface = ExplicitFreeSurface(gravitational_acceleration = g),
+                                    free_surface,
                                     momentum_advection = WENOVectorInvariant(order = 5),
                                     timestepper = :SplitRungeKutta3)
 
@@ -198,15 +228,6 @@ model = HydrostaticFreeSurfaceModel(grid; buoyancy = nothing, tracers = (),
 
 set!(model, u = (λ, φ, z) -> zonal_wind(φ),
             η = (λ, φ, z) -> balanced_η(φ) + perturbation(λ, φ))
-
-# ## Time step
-#
-# The smallest cells are on the panels' edges at ±45° panel latitude. Gravity waves at
-# √(gH) plus the fastest wind cross a fraction 0.3 of them per step.
-
-Δφ = 90 / Nφ # approximate panel spacing in degrees
-Δx_min = saturn_radius * deg2rad(Δφ) * cosd(47)
-Δt = 0.3 * Δx_min / (sqrt(g * H) + 150)
 
 simulation = Simulation(model; Δt, stop_time = stop_days * days)
 add_conservation_fixer!(simulation)
@@ -262,6 +283,7 @@ simulation.output_writers[:fields] = JLD2Writer(model, outputs;
                                                 schedule = TimeInterval(out_days * days),
                                                 overwrite_files = true)
 
-@info @sprintf("Yin-Yang panels %d × %d (%.2f°), Δt = %.1f s, running for %s", 3Nφ, Nφ, Δφ, Δt, prettytime(stop_days * days))
+@info @sprintf("Yin-Yang panels %d × %d (%.2f°), %s free surface, Δt = %.1f s, running for %s",
+               3Nφ, Nφ, Δφ, free_surface_kind, Δt, prettytime(stop_days * days))
 
 run!(simulation)

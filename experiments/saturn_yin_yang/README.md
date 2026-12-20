@@ -73,10 +73,15 @@ The other environment variables are listed at the top of `saturn.jl`:
 - `SATURN_STOP_DAYS`
 - `SATURN_OUTPUT_DAYS`
 - `SATURN_SEED`
+- `SATURN_FREE_SURFACE`: `split` or `explicit`
 - `SATURN_OUTPUT`
 
 The output is ζ, η, u and v, remapped every output interval onto a global latitude-longitude
 grid at the panels' spacing.
 
-At 0.25° the time step is about 60 s. A 300-day run is then about 435,000 steps, for
-2 × 1080 × 360 cells.
+The free surface is split-explicit by default (`SATURN_FREE_SURFACE=split`). Only the
+free surface is substepped at the gravity-wave limit, and the time step is set by the
+150 m s⁻¹ wind: about 350 s at 0.25°, with 6 substeps. On CPU at 1.25°, this is 5× faster
+than the explicit free surface used in the Oceananigans Yin-Yang example
+(`SATURN_FREE_SURFACE=explicit`, Δt ≈ 60 s at 0.25°): 3.7 s versus 18 s of wall time per
+simulated day. After 10 days, the zonal-mean wind of the two differs by under 2 m s⁻¹.
