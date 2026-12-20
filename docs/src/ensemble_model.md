@@ -111,3 +111,15 @@ Over this short time the eddy energy is close to the injected energy ``\varepsil
 For the non-zonal projections the coherent flow keeps its own nonlinear interactions within the range of ``P``: the coherent state is projected after each step, which drops the part of ``N(\boldsymbol{U})`` outside the range of ``P``, as in GQL. The energy-transfer identity above holds for every orthogonal projection, and the tests check it with a wave-3 coherent flow for `ZonalCutoff(3)` and `RotationalAverage(3)`.
 
 [`advective_energy_transfer`](@ref) works on single-region grids only, since the Yin-Yang panels overlap.
+
+## Yin-Yang versus latitude-longitude
+
+The same run on a `LatitudeLongitudeGrid` and on a `YinYangGrid` should agree away from the poles. The tests start both from one zonal jet and two members of tilted eddies, all set from streamfunctions that vanish poleward of 75°, and use `ZonalMean()` with no stochastic forcing. After 40 steps of 600 s, they compare the eddy-driven change of the zonal-mean zonal flow (the run with eddies minus the run without) at latitudes 20°–60° in both hemispheres.
+
+| Lat-lon grid | Yin-Yang panel | Relative rms difference |
+|---|---|---|
+| 96 × 48 | 48 × 16 | 0.27 |
+| 192 × 96 | 96 × 32 | 0.079 |
+| 288 × 144 | 144 × 48 | 0.037 |
+
+The difference falls at about second order with resolution. It comes from the different discretizations and from the Yin-Yang projection's interpolation error. The tests check the first two rows.
