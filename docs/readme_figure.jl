@@ -9,7 +9,7 @@ grid = LatitudeLongitudeGrid(size = (360, 160, 1), longitude = (0, 360), latitud
                              z = (-1, 0), topology = (Periodic, Bounded, Bounded))
 
 f, Pf, g = CenterField(grid), CenterField(grid), CenterField(grid)
-set!(f, (λ, φ, z) -> cosd(3φ) + sind(6λ) * sind(2φ))
+set!(f, (λ, φ, z) -> cosd(5φ) + sind(6λ) * sind(2φ))
 
 project!(Pf, ZonalMean(), f)     # coherent part: the zonal mean
 set!(g, f)
@@ -41,7 +41,7 @@ for (n, (data, title)) in enumerate(zip(fields, titles))
     surface!(ax, x, y, z; color = data, colormap = :balance, colorrange = (-c, c), shading = NoShading)
     hidedecorations!(ax); hidespines!(ax)
 end
-Label(fig[1, 1:3, Bottom()], "f = cos 3φ + sin 6λ sin 2φ on a latitude–longitude grid, 80°S–80°N", padding = (0, 0, 0, 10))
+Label(fig[1, 1:3, Bottom()], "f = cos 5φ + sin 6λ sin 2φ on a latitude–longitude grid, 80°S–80°N", padding = (0, 0, 0, 10))
 Label(fig[1, 2, Left()], "=", fontsize = 40, padding = (0, 10, 0, 0))
 Label(fig[1, 3, Left()], "+", fontsize = 40, padding = (0, 10, 0, 0))
 Colorbar(fig[1, 4]; colormap = :balance, colorrange = (-c, c))
