@@ -43,10 +43,20 @@ eddy_streamfunction(n) = (λ, φ, z) -> 1e6 * bump(φ) * (sind((3 + n) * λ + 4�
                                                        0.5 * cosd(2λ) * sind(n * φ))
 jet(λ, φ, z) = 20 * cosd(φ)^2 + 5 * sind(3φ)
 
-function ensemble_with_eddies(; projection, advection = energy_conserving, ensemble_size = 3)
+# A non-divergent wave-3 pattern for non-zonal coherent flows.
+coherent_wave(λ, φ, z) = 2e7 * bump(φ) * sind(3λ + 2φ)
+
+function ensemble_with_eddies(; projection, advection = energy_conserving, ensemble_size = 3, wavy_coherent = false)
     model = EnsembleQLModel(latlon_grid(); ensemble_size, projection,
                             momentum_advection = advection, model_kwargs...)
-    set!(model.coherent, u = jet)
+    if wavy_coherent  # the jet plus a non-divergent wave 3
+        set_streamfunction!(model.coherent, coherent_wave)
+        U_jet = XFaceField(model.grid)
+        set!(U_jet, jet)
+        interior(model.coherent.velocities.u) .+= interior(U_jet)
+    else
+        set!(model.coherent, u = jet)
+    end
     for (n, member) in enumerate(model.members)
         set_streamfunction!(member, eddy_streamfunction(n))
         set!(member, η = (λ, φ, z) -> 1e-3 * sind((3 + n) * λ) * cosd(φ))
@@ -104,6 +114,34 @@ zonal_anomaly_size(f) = (x = Array(interior(f)); maximum(abs, x .- sum(x, dims =
         @info "Energy transfer with $P" transfer
         @test abs(transfer.coherent) > 0
         @test abs(transfer.coherent + transfer.eddies) ≤ 1e-12 * abs(transfer.coherent)
+    end
+
+    @testset "Energy transfer with a non-zonal coherent flow ($P)" for P in (ZonalCutoff(3), RotationalAverage(3))
+        model = ensemble_with_eddies(projection = P, wavy_coherent = true)
+        U = model.coherent.velocities.u
+        @test zonal_anomaly_size(U) > 0.1 * max_abs(U)  # the wave survived the projection
+        transfer = advective_energy_transfer(model)
+        @info "Energy transfer with $P" transfer
+        @test abs(transfer.coherent) > 0
+        @test abs(transfer.coherent + transfer.eddies) ≤ 1e-12 * abs(transfer.coherent)
+    end
+
+    @testset "GQL projection holds after time steps" begin
+        P = ZonalCutoff(3)
+        model = ensemble_with_eddies(projection = P, advection = VectorInvariant(), wavy_coherent = true)
+        for _ in 1:3
+            time_step!(model, 600)
+        end
+        for q in (model.coherent.velocities.u, model.coherent.velocities.v)
+            scratch = similar(q)
+            project!(scratch, P, q)
+            @test maximum(abs, interior(scratch) .- interior(q)) ≤ 1e-12 * max_abs(q)
+        end
+        for member in model.members, q in (member.velocities.u, member.velocities.v)
+            s = similar(q)
+            project!(s, P, q)
+            @test max_abs(s) ≤ 1e-12 * max_abs(q)
+        end
     end
 
     @testset "The projection holds after time steps" begin

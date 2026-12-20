@@ -14,8 +14,8 @@ The flow is split by a projection `P` into a coherent part and eddies. The eddie
 |---|---|---|
 | `EnsembleMean()` | ensemble mean, no spatial filter | M0 |
 | `ZonalMean()` | zonal mean | M0 |
-| `ZonalCutoff(K)` | zonal wavenumbers \|m\| ≤ K | planned (M3) |
-| `RotationalAverage(n)` | wavenumbers m ∈ nℤ (n-gons) | planned (M3) |
+| `ZonalCutoff(K)` | zonal wavenumbers \|m\| ≤ K (GQL) | M3 |
+| `RotationalAverage(n)` | wavenumbers m ∈ nℤ (n-gons) | M3 |
 
 Target grids are `LatitudeLongitudeGrid`, including polar caps, and `YinYangGrid`, on CPU and GPU.
 

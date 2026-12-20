@@ -11,7 +11,7 @@ See the design notes in the project plan for the milestones (M0–M5).
 """
 module QuasilinearEnsembles
 
-export AbstractProjection, EnsembleMean, ZonalMean, project!, complement!
+export AbstractProjection, EnsembleMean, ZonalMean, ZonalCutoff, RotationalAverage, project!, complement!
 export Linearized
 export RingForcing, apply_stochastic_forcing!, kinetic_energy
 export EnsembleQLModel, FieldForcing, initialize_ensemble!, enforce_projection!, compute_eddy_flux!
