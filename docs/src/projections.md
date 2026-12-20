@@ -35,7 +35,7 @@ maximum(abs, interior(Pf))  # no zonal mean left
 
 ## Non-zonal coherent flows
 
-[`ZonalCutoff`](@ref)`(K)` keeps the zonal wavenumbers ``|m| \le K``. This is the generalised quasilinear (GQL) split of [Marston2016](@citet): the coherent flow keeps its own nonlinear interactions, and the high-``m`` eddies interact only with it. `ZonalCutoff(0)` is `ZonalMean()`.
+[`ZonalCutoff`](@ref)`(K)` keeps the zonal wavenumbers ``|m| \le K``. This is the projected split introduced by [Constantinou2016](@citet) and called generalised quasilinear (GQL) by [Marston2016](@citet): the coherent flow keeps its own nonlinear interactions, and the high-``m`` eddies interact only with it. `ZonalCutoff(0)` is `ZonalMean()`.
 
 [`RotationalAverage`](@ref)`(n)` averages over rotations by ``2\pi/n`` about the polar axis,
 
