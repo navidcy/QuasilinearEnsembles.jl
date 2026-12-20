@@ -1,5 +1,8 @@
 using Documenter
+using DocumenterCitations
 using QuasilinearEnsembles
+
+bib = CitationBibliography(joinpath(@__DIR__, "src", "references.bib"); style = :authoryear)
 
 DocMeta.setdocmeta!(QuasilinearEnsembles, :DocTestSetup, :(using QuasilinearEnsembles); recursive=true)
 
@@ -12,10 +15,12 @@ makedocs(sitename = "QuasilinearEnsembles.jl",
                   "Theory" => "theory.md",
                   "Projections" => "projections.md",
                   "Linearised advection" => "linearized_advection.md",
-                  "API" => "api.md"],
+                  "API" => "api.md",
+                  "References" => "references.md"],
+         plugins = [bib],
          warnonly = [:missing_docs],
          checkdocs = :exports)
 
 deploydocs(repo = "github.com/navidcy/QuasilinearEnsembles.jl.git",
            devbranch = "main",
-           push_preview = false)
+           push_preview = true)
