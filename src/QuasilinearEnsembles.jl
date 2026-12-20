@@ -12,7 +12,9 @@ See the design notes in the project plan for the milestones (M0–M5).
 module QuasilinearEnsembles
 
 export AbstractProjection, EnsembleMean, ZonalMean, project!, complement!
+export Linearized
 
 include("projections.jl")
+include("linearized_advection.jl")
 
 end # module
