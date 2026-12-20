@@ -1,6 +1,5 @@
 using KernelAbstractions: @kernel, @index
 using Oceananigans: prognostic_fields
-using Oceananigans.Architectures: architecture
 using Oceananigans.Models: AbstractModel
 using Oceananigans.Operators: Vᶠᶜᶜ, Vᶜᶠᶜ
 using Oceananigans.TimeSteppers: update_state!
@@ -84,8 +83,8 @@ function EnsembleQLModel(grid; ensemble_size,
     projection isa EnsembleMean && ensemble_size < 2 &&
         throw(ArgumentError("EnsembleMean needs ensemble_size ≥ 2: a single member equals its own mean."))
 
-    projection isa ZonalMean && grid isa MultiRegionGrids &&
-        throw(ArgumentError("ZonalMean is not yet supported on multi-region grids (e.g. YinYangGrid); use EnsembleMean()."))
+    projection isa SpatialProjection && grid isa MultiRegionGrids &&
+        throw(ArgumentError("$(summary(projection)) is not yet supported on multi-region grids (e.g. YinYangGrid); use EnsembleMean()."))
 
     eddy_flux = (u = XFaceField(grid), v = YFaceField(grid))
     forcing = (u = FieldForcing(eddy_flux.u), v = FieldForcing(eddy_flux.v))
@@ -114,8 +113,6 @@ function Base.show(io::IO, model::EnsembleQLModel)
           "└── stochastic forcing: ", summary(model.stochastic_forcing))
 end
 
-Base.summary(::ZonalMean) = "ZonalMean()"
-Base.summary(::EnsembleMean) = "EnsembleMean()"
 
 Base.getproperty(model::EnsembleQLModel, name::Symbol) =
     name === :clock        ? getfield(model, :coherent).clock :

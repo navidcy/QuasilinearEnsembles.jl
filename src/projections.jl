@@ -3,6 +3,7 @@ using Oceananigans.Fields: AbstractField
 using Oceananigans.MultiRegion: MultiRegionField, MultiRegionGrids, getregion, number_of_regions
 using Oceananigans.BoundaryConditions: fill_halo_regions!
 using Oceananigans.ImmersedBoundaries: ImmersedBoundaryGrid
+using Oceananigans.Architectures: architecture, on_architecture
 
 # Elementwise helpers that also work on multi-region fields (for example on a
 # `YinYangGrid`), where broadcasting over the whole field is not supported.
@@ -75,13 +76,109 @@ check_regular_zonal_spacing(grid::ImmersedBoundaryGrid) = check_regular_zonal_sp
 
 function check_regular_zonal_spacing(grid::LatitudeLongitudeGrid)
     grid.Δλᶠᵃᵃ isa Number ||
-        throw(ArgumentError("ZonalMean requires a LatitudeLongitudeGrid with uniform longitude spacing."))
+        throw(ArgumentError("Zonal projections require a LatitudeLongitudeGrid with uniform longitude spacing."))
     return nothing
 end
 
-project!(out::MultiRegionField, ::ZonalMean, field::MultiRegionField) =
-    throw(ArgumentError("ZonalMean is not yet supported on multi-region grids (e.g. YinYangGrid); " *
-                        "it needs a remap to a LatitudeLongitudeGrid (planned for M4)."))
+"""
+    ZonalCutoff(K)
+
+Generalised quasilinear (GQL) projection: keep the zonal Fourier modes with
+`|m| ≤ K` and remove the rest. `ZonalCutoff(0)` is `ZonalMean()`.
+
+`m` counts wavelengths per zonal period of the domain, so on a global
+`LatitudeLongitudeGrid` it is the usual zonal wavenumber. Requires a zonally periodic
+grid with uniform zonal spacing and `K < Nλ / 2`.
+"""
+struct ZonalCutoff <: AbstractProjection
+    K :: Int
+    function ZonalCutoff(K::Integer)
+        K ≥ 0 || throw(ArgumentError("ZonalCutoff needs K ≥ 0."))
+        return new(K)
+    end
+end
+
+"""
+    RotationalAverage(n)
+
+Average over rotations by `2π/n` about the polar axis:
+`P f(λ) = (1/n) ∑_{q=0}^{n-1} f(λ + 2πq/n)`. This keeps the zonal wavenumbers
+`m ∈ nℤ`, so the coherent flow can carry an `n`-fold symmetric pattern such as
+Saturn's hexagon (`n = 6`). `RotationalAverage(1)` is the identity.
+
+Requires a zonally periodic grid with uniform zonal spacing and `Nλ` divisible by `n`.
+"""
+struct RotationalAverage <: AbstractProjection
+    n :: Int
+    function RotationalAverage(n::Integer)
+        n ≥ 1 || throw(ArgumentError("RotationalAverage needs n ≥ 1."))
+        return new(n)
+    end
+end
+
+Base.summary(::ZonalMean) = "ZonalMean()"
+Base.summary(::EnsembleMean) = "EnsembleMean()"
+Base.summary(P::ZonalCutoff) = "ZonalCutoff($(P.K))"
+Base.summary(P::RotationalAverage) = "RotationalAverage($(P.n))"
+Base.show(io::IO, P::AbstractProjection) = print(io, summary(P))
+
+const SpatialProjection = Union{ZonalMean, ZonalCutoff, RotationalAverage}
+
+# One method per projection, to avoid ambiguities with the single-region methods.
+for Projection in (:ZonalMean, :ZonalCutoff, :RotationalAverage)
+    @eval project!(out::MultiRegionField, P::$Projection, field::MultiRegionField) =
+        throw(ArgumentError("$(summary(P)) is not yet supported on multi-region grids (e.g. YinYangGrid); " *
+                            "it needs a remap to a LatitudeLongitudeGrid (planned for M4)."))
+end
+
+"""
+    zonal_fourier_basis(Nλ, K, FT)
+
+Orthonormal (in the discrete sum over `i`) basis of the zonal modes `|m| ≤ K` on `Nλ`
+equally spaced points, as the columns of an `Nλ × (2K + 1)` matrix. The span does not
+depend on where the points sit, so the same basis serves cell centres and faces.
+"""
+function zonal_fourier_basis(Nλ, K, FT=Float64)
+    θ = [2π * (i - 1) / Nλ for i in 1:Nλ]
+    B = zeros(FT, Nλ, 2K + 1)
+    B[:, 1] .= 1 / sqrt(Nλ)
+    for m in 1:K
+        B[:, 2m]     .= sqrt(2 / Nλ) .* cos.(m .* θ)
+        B[:, 2m + 1] .= sqrt(2 / Nλ) .* sin.(m .* θ)
+    end
+    return B
+end
+
+function project!(out::AbstractField, P::ZonalCutoff, field::AbstractField)
+    check_regular_zonal_spacing(field.grid)
+    P.K == 0 && return project!(out, ZonalMean(), field)
+
+    f = interior(field)
+    Nλ = size(f, 1)
+    P.K < Nλ / 2 || throw(ArgumentError("ZonalCutoff($(P.K)) needs K < Nλ / 2 = $(Nλ / 2)."))
+
+    B = on_architecture(architecture(field), zonal_fourier_basis(Nλ, P.K, eltype(field)))
+    F = reshape(copy(f), Nλ, :)
+    interior(out) .= reshape(B * (transpose(B) * F), size(f))
+    fill_halo_regions!(out)
+    return out
+end
+
+function project!(out::AbstractField, P::RotationalAverage, field::AbstractField)
+    check_regular_zonal_spacing(field.grid)
+    f = interior(field)
+    Nλ = size(f, 1)
+    Nλ % P.n == 0 || throw(ArgumentError("RotationalAverage($(P.n)) needs Nλ = $Nλ divisible by $(P.n)."))
+
+    shift = Nλ ÷ P.n
+    average = copy(f)
+    for q in 1:P.n-1
+        average .+= circshift(f, (q * shift, 0, 0))
+    end
+    interior(out) .= average ./ P.n
+    fill_halo_regions!(out)
+    return out
+end
 
 """
     complement!(field, P::AbstractProjection, scratch)

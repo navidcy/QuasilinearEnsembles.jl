@@ -103,9 +103,11 @@ Over this short time the eddy energy is close to the injected energy ``\varepsil
 
 ## Supported configurations
 
-| Grid | `ZonalMean()` | `EnsembleMean()` |
+| Grid | `ZonalMean()`, `ZonalCutoff(K)`, `RotationalAverage(n)` | `EnsembleMean()` |
 |---|---|---|
 | `LatitudeLongitudeGrid` (uniform longitude spacing) | yes | yes |
 | `YinYangGrid` | not yet (M4) | yes |
+
+For the non-zonal projections the coherent flow keeps its own nonlinear interactions within the range of ``P``: the coherent state is projected after each step, which drops the part of ``N(\boldsymbol{U})`` outside the range of ``P``, as in GQL. The energy-transfer identity above holds for every orthogonal projection, and the tests check it with a wave-3 coherent flow for `ZonalCutoff(3)` and `RotationalAverage(3)`.
 
 [`advective_energy_transfer`](@ref) works on single-region grids only, since the Yin-Yang panels overlap.
