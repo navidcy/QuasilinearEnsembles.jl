@@ -1,0 +1,10 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+Oceananigans = "9e8cae18-63c1-5223-a75c-80ca9d6e9a09"
+QuasilinearEnsembles = "cecd91b8-3343-4185-a368-bea490147674"
+
+[sources]
+QuasilinearEnsembles = {path = ".."}
+
+[compat]
+Documenter = "1"
