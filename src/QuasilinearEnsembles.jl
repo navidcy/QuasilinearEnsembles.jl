@@ -1,0 +1,18 @@
+"""
+    QuasilinearEnsembles
+
+Ensemble quasilinear (QL) and generalised quasilinear (GQL) simulations on top of
+Oceananigans. The flow is split by a projection `P` into a coherent part, `P q`, and
+eddies, `(I - P) q`. The eddies are represented by an ensemble of `N` members, each
+evolving under dynamics linearised about the coherent flow. The ensemble-averaged eddy
+flux feeds back on the coherent flow.
+
+See the design notes in the project plan for the milestones (M0–M5).
+"""
+module QuasilinearEnsembles
+
+export AbstractProjection, EnsembleMean, ZonalMean, project!, complement!
+
+include("projections.jl")
+
+end # module

@@ -1,0 +1,19 @@
+name = "QuasilinearEnsembles"
+uuid = "cecd91b8-3343-4185-a368-bea490147674"
+authors = ["Navid C. Constantinou"]
+version = "0.1.0"
+
+[deps]
+Oceananigans = "9e8cae18-63c1-5223-a75c-80ca9d6e9a09"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+
+[compat]
+Oceananigans = "0.120"
+Random = "1"
+julia = "1.10"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]
