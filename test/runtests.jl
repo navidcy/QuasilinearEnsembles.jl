@@ -41,4 +41,20 @@ polar_cap(arch; Nλ=32, Nφ=16) = LatitudeLongitudeGrid(arch;
             @test interior(Pf) == interior(f)
         end
     end
+
+    @testset "Projections on YinYangGrid" begin
+        using Oceananigans.MultiRegion: getregion, number_of_regions
+        grid = YinYangGrid(arch; size=(48, 16, 1), z=(-1, 0))
+        f  = CenterField(grid)
+        Pf = CenterField(grid)
+        set!(f, (λ, φ, z) -> cosd(φ) + sind(3λ) * sind(2φ))
+
+        project!(Pf, EnsembleMean(), f)
+        @test all(interior(getregion(Pf, r)) == interior(getregion(f, r)) for r in 1:number_of_regions(grid))
+
+        complement!(f, EnsembleMean(), Pf)
+        @test all(maximum(abs, interior(getregion(f, r))) == 0 for r in 1:number_of_regions(grid))
+
+        @test_throws ArgumentError project!(Pf, ZonalMean(), f)
+    end
 end
