@@ -37,7 +37,7 @@ grid = LatitudeLongitudeGrid(size=(64, 32, 1), longitude=(0, 360), latitude=(-80
                              z=(-1, 0), topology=(Periodic, Bounded, Bounded))
 
 f, Pf = CenterField(grid), CenterField(grid)
-set!(f, (λ, φ, z) -> cosd(2φ) + sind(6λ) * sind(2φ))
+set!(f, (λ, φ, z) -> cosd(3φ) + sind(6λ) * sind(2φ))
 
 project!(Pf, ZonalMean(), f)       # coherent part: the zonal mean
 complement!(f, ZonalMean(), Pf)    # eddies: f ← (I - P) f
