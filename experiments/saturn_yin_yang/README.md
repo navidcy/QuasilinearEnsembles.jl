@@ -81,7 +81,7 @@ grid at the panels' spacing.
 
 The free surface is split-explicit by default (`SATURN_FREE_SURFACE=split`). Only the
 free surface is substepped at the gravity-wave limit, and the time step is set by the
-150 m s⁻¹ wind: about 350 s at 0.25°, with 6 substeps. On CPU at 1.25°, this is 5× faster
+150 m s⁻¹ wind: about 350 s at 0.25°, with 5 substeps. On CPU at 1.25°, this is 5× faster
 than the explicit free surface used in the Oceananigans Yin-Yang example
 (`SATURN_FREE_SURFACE=explicit`, Δt ≈ 60 s at 0.25°): 3.7 s versus 18 s of wall time per
 simulated day. After 10 days, the zonal-mean wind of the two differs by under 2 m s⁻¹.
