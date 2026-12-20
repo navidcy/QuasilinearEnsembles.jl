@@ -11,6 +11,7 @@ makedocs(sitename = "QuasilinearEnsembles.jl",
          pages = ["Home" => "index.md",
                   "Theory" => "theory.md",
                   "Projections" => "projections.md",
+                  "Linearised advection" => "linearized_advection.md",
                   "API" => "api.md"],
          warnonly = [:missing_docs],
          checkdocs = :exports)

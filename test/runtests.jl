@@ -57,4 +57,6 @@ polar_cap(arch; Nλ=32, Nφ=16) = LatitudeLongitudeGrid(arch;
 
         @test_throws ArgumentError project!(Pf, ZonalMean(), f)
     end
+
+    include("test_linearized_advection.jl")
 end
