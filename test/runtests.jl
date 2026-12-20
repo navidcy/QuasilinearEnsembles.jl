@@ -60,4 +60,5 @@ polar_cap(arch; Nλ=32, Nφ=16) = LatitudeLongitudeGrid(arch;
 
     include("test_linearized_advection.jl")
     include("test_stochastic_forcing.jl")
+    include("test_ensemble_model.jl")
 end

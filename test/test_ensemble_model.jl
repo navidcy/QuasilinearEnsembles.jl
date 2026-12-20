@@ -1,0 +1,179 @@
+using Oceananigans
+using Oceananigans.Advection: EnergyConserving
+using Oceananigans.BoundaryConditions: fill_halo_regions!
+using Oceananigans.MultiRegion: getregion, number_of_regions, MultiRegionGrids
+using Oceananigans.Operators: δxᶜᶠᶜ, δyᶠᶜᶜ, Δxᶜᶠᶜ, Δyᶠᶜᶜ
+using Oceananigans.TimeSteppers: update_state!
+using QuasilinearEnsembles
+using Test
+using Random
+
+model_kwargs = (free_surface = ExplicitFreeSurface(gravitational_acceleration = 10),
+                coriolis = HydrostaticSphericalCoriolis(),
+                buoyancy = nothing,
+                tracers = ())
+
+# Energy-conserving vector-invariant advection: with non-divergent velocities it
+# conserves kinetic energy exactly, so the quasilinear energy transfer cancels exactly.
+energy_conserving = VectorInvariant(vorticity_scheme = EnergyConserving())
+
+latlon_grid() = LatitudeLongitudeGrid(arch; size = (48, 24, 1), longitude = (0, 360),
+                                      latitude = (-80, 80), z = (-1, 0))
+
+# Non-divergent velocities from a streamfunction at cell corners.
+@inline u_from_ψ(i, j, k, grid, ψ) = - δyᶠᶜᶜ(i, j, k, grid, ψ) / Δyᶠᶜᶜ(i, j, k, grid)
+@inline v_from_ψ(i, j, k, grid, ψ) = + δxᶜᶠᶜ(i, j, k, grid, ψ) / Δxᶜᶠᶜ(i, j, k, grid)
+
+function set_streamfunction!(model, ψ_function)
+    grid = model.grid
+    ψ = Field{Face, Face, Center}(grid)
+    set!(ψ, ψ_function)
+    fill_halo_regions!(ψ)
+    u = compute!(Field(KernelFunctionOperation{Face, Center, Center}(u_from_ψ, grid, ψ)))
+    v = compute!(Field(KernelFunctionOperation{Center, Face, Center}(v_from_ψ, grid, ψ)))
+    set!(model, u = u, v = v)
+    return model
+end
+
+# Vanishes at ±80°, so the meridional velocity is zero on the boundaries.
+bump(φ) = sind(180 * (φ + 80) / 160)^2
+
+# Eddies with tilted phase lines, so that they carry momentum flux.
+eddy_streamfunction(n) = (λ, φ, z) -> 1e6 * bump(φ) * (sind((3 + n) * λ + 4φ + 40n) * cosd(2φ) +
+                                                       0.5 * cosd(2λ) * sind(n * φ))
+jet(λ, φ, z) = 20 * cosd(φ)^2 + 5 * sind(3φ)
+
+function ensemble_with_eddies(; projection, advection = energy_conserving, ensemble_size = 3)
+    model = EnsembleQLModel(latlon_grid(); ensemble_size, projection,
+                            momentum_advection = advection, model_kwargs...)
+    set!(model.coherent, u = jet)
+    for (n, member) in enumerate(model.members)
+        set_streamfunction!(member, eddy_streamfunction(n))
+        set!(member, η = (λ, φ, z) -> 1e-3 * sind((3 + n) * λ) * cosd(φ))
+    end
+    initialize_ensemble!(model)
+    return model
+end
+
+region_arrays(f) = f.grid isa MultiRegionGrids ?
+    [Array(interior(getregion(f, r))) for r in 1:number_of_regions(f.grid)] : [Array(interior(f))]
+
+max_abs(f) = maximum(maximum(abs, x) for x in region_arrays(f))
+
+zonal_mean_size(f) = (x = Array(interior(f)); maximum(abs, sum(x, dims = 1) ./ size(x, 1)))
+zonal_anomaly_size(f) = (x = Array(interior(f)); maximum(abs, x .- sum(x, dims = 1) ./ size(x, 1)))
+
+@testset "EnsembleQLModel" begin
+
+    @testset "Construction" begin
+        grid = latlon_grid()
+        model = EnsembleQLModel(grid; ensemble_size = 4, model_kwargs...)
+        @test length(model.members) == 4
+        @test model.clock === model.coherent.clock
+        @test model.members[1].advection.momentum isa Linearized
+        @test model.members[1].advection.momentum.background === model.coherent.velocities
+
+        @test_throws ArgumentError EnsembleQLModel(grid; ensemble_size = 0, model_kwargs...)
+        @test_throws ArgumentError EnsembleQLModel(grid; ensemble_size = 1, projection = EnsembleMean(), model_kwargs...)
+        @test_throws ArgumentError EnsembleQLModel(grid; ensemble_size = 2, forcing = (; u = (args...) -> 0), model_kwargs...)
+    end
+
+    @testset "The eddy flux forces the coherent flow" begin
+        model = ensemble_with_eddies(projection = ZonalMean())
+        @test max_abs(model.eddy_flux.u) > 0
+
+        # A standalone model in the same state, without the eddy flux.
+        standalone = HydrostaticFreeSurfaceModel(model.grid; momentum_advection = energy_conserving, model_kwargs...)
+        set!(standalone, u = model.coherent.velocities.u, v = model.coherent.velocities.v,
+                         η = model.coherent.free_surface.displacement)
+        update_state!(standalone)
+
+        for name in (:u, :v)
+            difference = Array(interior(model.coherent.timestepper.Gⁿ[name])) .-
+                         Array(interior(standalone.timestepper.Gⁿ[name]))
+            F = Array(interior(model.eddy_flux[name]))
+            G = Array(interior(standalone.timestepper.Gⁿ[name]))
+            @test maximum(abs, F) > 1e-6 * maximum(abs, G)  # the check below is not trivial
+            @test maximum(abs, difference .- F) ≤ 1e-12 * maximum(abs, G)
+        end
+    end
+
+    @testset "Advection only moves energy between the coherent flow and the eddies ($P)" for P in (ZonalMean(), EnsembleMean())
+        model = ensemble_with_eddies(projection = P)
+        transfer = advective_energy_transfer(model)
+        @info "Energy transfer with $P" transfer
+        @test abs(transfer.coherent) > 0
+        @test abs(transfer.coherent + transfer.eddies) ≤ 1e-12 * abs(transfer.coherent)
+    end
+
+    @testset "The projection holds after time steps" begin
+        model = ensemble_with_eddies(projection = ZonalMean(), advection = VectorInvariant())
+        for _ in 1:3
+            time_step!(model, 600)
+        end
+        @test model.clock.iteration == 3
+        U = model.coherent.velocities
+        @test zonal_anomaly_size(U.u) ≤ 1e-12 * max_abs(U.u)
+        @test zonal_anomaly_size(U.v) ≤ 1e-12 * max(max_abs(U.v), max_abs(U.u))
+        for member in model.members, q in (member.velocities.u, member.velocities.v, member.free_surface.displacement)
+            @test zonal_mean_size(q) ≤ 1e-12 * max_abs(q)
+        end
+
+        model = ensemble_with_eddies(projection = EnsembleMean(), advection = VectorInvariant())
+        for _ in 1:3
+            time_step!(model, 600)
+        end
+        for name in (:u, :v)
+            total = sum(Array(interior(member.velocities[name])) for member in model.members)
+            @test maximum(abs, total) ≤ 1e-12 * max_abs(model.members[1].velocities[name])
+        end
+    end
+
+    @testset "Without eddies the coherent flow evolves on its own" begin
+        model = EnsembleQLModel(latlon_grid(); ensemble_size = 2, model_kwargs...)
+        set!(model.coherent, u = jet)
+        standalone = HydrostaticFreeSurfaceModel(model.grid; momentum_advection = VectorInvariant(), model_kwargs...)
+        set!(standalone, u = jet)
+        for _ in 1:3
+            time_step!(model, 600)
+            time_step!(standalone, 600)
+        end
+        @test max_abs(model.eddy_flux.u) == 0
+        # Equal up to the round-off of the zonal-mean projection.
+        @test Array(interior(model.coherent.velocities.u)) ≈ Array(interior(standalone.velocities.u)) rtol = 1e-13
+    end
+
+    @testset "Stochastic forcing excites the eddies only" begin
+        grid = latlon_grid()
+        forcing = RingForcing(grid; forcing_wavenumber = 8, energy_injection_rate = 1e-6, rng = Random.Xoshiro(1))
+        model = EnsembleQLModel(grid; ensemble_size = 3, stochastic_forcing = forcing, model_kwargs...)
+        set!(model.coherent, u = jet)
+        time_step!(model, 600)
+        for member in model.members
+            @test max_abs(member.velocities.u) > 0
+            @test zonal_mean_size(member.velocities.u) ≤ 1e-12 * max_abs(member.velocities.u)
+        end
+        @test zonal_anomaly_size(model.coherent.velocities.u) ≤ 1e-12 * max_abs(model.coherent.velocities.u)
+    end
+
+    @testset "YinYangGrid with EnsembleMean" begin
+        grid = YinYangGrid(arch; size = (48, 16, 1), z = (-1, 0))
+        @test_throws ArgumentError EnsembleQLModel(grid; ensemble_size = 2, model_kwargs...)
+
+        forcing = RingForcing(grid; forcing_wavenumber = 6, energy_injection_rate = 1e-6, rng = Random.Xoshiro(2))
+        model = EnsembleQLModel(grid; ensemble_size = 3, projection = EnsembleMean(),
+                                stochastic_forcing = forcing, model_kwargs...)
+        set!(model.coherent, u = (λ, φ, z) -> 10 * cosd(φ))
+        for _ in 1:3
+            time_step!(model, 600)
+        end
+
+        @test max_abs(model.eddy_flux.u) > 0
+        @test all(isfinite, Iterators.flatten(region_arrays(model.coherent.velocities.u)))
+        for name in (:u, :v)
+            total = [sum(Array(interior(getregion(member.velocities[name], r))) for member in model.members)
+                     for r in 1:number_of_regions(grid)]
+            @test maximum(maximum(abs, t) for t in total) ≤ 1e-12 * max_abs(model.members[1].velocities[name])
+        end
+    end
+end
