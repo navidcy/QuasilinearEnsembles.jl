@@ -75,9 +75,9 @@ for (column, (name, band)) in enumerate(pairs(bands))
     m_dominant = argmax(P[:, end])
     @info @sprintf("%s band %.1f°–%.1f°: dominant zonal wavenumber at t = %.0f days is m = %d",
                    name, band..., times[end] / 86400, m_dominant)
-    ax = Axis(fig[1, column]; xlabel = "zonal wavenumber m", ylabel = "time (days)",
+    local ax = Axis(fig[1, column]; xlabel = "zonal wavenumber m", ylabel = "time (days)",
               title = @sprintf("η power, %s band (%.0f° to %.0f°)", name, band...), xticks = 2:2:m_max)
-    hm = heatmap!(ax, 1:m_max, times ./ 86400, log10.(P .+ 1e-12); colormap = :viridis)
+    local hm = heatmap!(ax, 1:m_max, times ./ 86400, log10.(P .+ 1e-12); colormap = :viridis)
     Colorbar(fig[2, column], hm; vertical = false, label = "log₁₀ |η̂ₘ|² (m²)")
 end
 save(prefix * "_wavenumbers.png", fig)
@@ -115,11 +115,11 @@ q = potential_vorticity(Nt)
 fig = Figure(size = (1000, 520))
 for (column, (name, pole_sign, edge)) in enumerate((("North", +1, 55), ("South", -1, 40)))
     x, image = polar_map(q, pole_sign; edge_latitude = edge)
-    ax = Axis(fig[1, column]; aspect = 1, title = @sprintf("%s pole, PV at t = %.0f days", name, times[Nt] / 86400))
+    local ax = Axis(fig[1, column]; aspect = 1, title = @sprintf("%s pole, PV at t = %.0f days", name, times[Nt] / 86400))
     hidedecorations!(ax)
     finite = filter(isfinite, image)
     lo, hi = quantile(finite, (0.02, 0.98))
-    hm = heatmap!(ax, x, x, image; colormap = :balance, colorrange = (lo, hi), nan_color = :white)
+    local hm = heatmap!(ax, x, x, image; colormap = :balance, colorrange = (lo, hi), nan_color = :white)
     Colorbar(fig[2, column], hm; vertical = false, label = "(ζ + f) / h  (m⁻¹ s⁻¹)")
 end
 save(prefix * "_polar_pv.png", fig)
