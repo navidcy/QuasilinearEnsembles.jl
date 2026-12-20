@@ -1,0 +1,267 @@
+# # Saturn's polar polygons on a Yin-Yang grid
+#
+# A single, fully nonlinear, single-layer shallow-water simulation of Saturn's high-latitude
+# jets on the whole sphere, poles included. There is no splitting into mean and eddies and
+# nothing from QuasilinearEnsembles: only Oceananigans. The aim is a starting point that,
+# we hope, lets the north polar jet meander into the hexagon (wavenumber 6) and the 60.5°S
+# jet into the decagon (wavenumber 10), with no wavenumber imposed.
+#
+# The setup follows the polar-plane shallow-water runs of Rostami, Zeitlin & Spiga (2017),
+# who found a wave-6 on the observed hexagon jet with its polar vortex, and the spheroid
+# shallow-water runs of Sánchez-Lavega et al. (2026, Sci. Adv. 12, eaee4251) for the decagon.
+#
+# Run with, for example,
+#
+# ```
+# julia --project experiments/saturn_yin_yang/saturn.jl              # GPU, 0.25° panels
+# SATURN_ARCH=CPU SATURN_NPHI=48 SATURN_STOP_DAYS=0.5 julia --project ... # quick CPU check
+# ```
+#
+# Environment variables (all optional):
+#
+# | variable            | default | meaning                                                  |
+# |---------------------|---------|----------------------------------------------------------|
+# | `SATURN_ARCH`       | `GPU`   | `GPU` or `CPU`                                            |
+# | `SATURN_NPHI`       | `360`   | cells in latitude per panel (panel is 3Nφ × Nφ; 360 → 0.25°) |
+# | `SATURN_DEPTH_KM`   | `50`    | mean layer depth H in km (sets the deformation radius)    |
+# | `SATURN_STOP_DAYS`  | `300`   | run length in Earth days                                  |
+# | `SATURN_OUTPUT_DAYS`| `1`     | output interval in Earth days                             |
+# | `SATURN_SEED`       | `1234`  | seed of the random initial perturbation                   |
+# | `SATURN_OUTPUT`     | `saturn_yin_yang` | output file prefix                             |
+
+using Oceananigans
+using Oceananigans.Units
+using Oceananigans.Operators: ζ₃ᶠᶠᶜ, ℑxyᶜᶜᵃ
+using Oceananigans.MultiRegion: remapped_field, getregion
+using Printf
+using Random
+
+getenv(name, default) = get(ENV, name, string(default))
+
+arch       = getenv("SATURN_ARCH", "GPU") == "CPU" ? CPU() : GPU()
+Nφ         = parse(Int,     getenv("SATURN_NPHI", 360))
+H          = parse(Float64, getenv("SATURN_DEPTH_KM", 50)) * kilometers
+stop_days  = parse(Float64, getenv("SATURN_STOP_DAYS", 300))
+out_days   = parse(Float64, getenv("SATURN_OUTPUT_DAYS", 1))
+seed       = parse(Int,     getenv("SATURN_SEED", 1234))
+prefix     = getenv("SATURN_OUTPUT", "saturn_yin_yang")
+
+arch isa GPU && @eval using CUDA
+
+# ## Saturn
+#
+# We use a sphere with Saturn's mean radius. Latitudes on the sphere are planetocentric, so
+# that circles of latitude have about the circumference they have on the oblate planet
+# (the hexagon's circumference is ≈ 6 × 14,500 km; on this sphere 75.5°N is 91,600 km
+# around). Observed latitudes, which are usually planetographic, are converted below.
+#
+# * mean radius 58,232 km
+# * System III rotation period 10 h 39 min 22.4 s (Sánchez-Lavega et al. 2026)
+# * gravity 10.44 m s⁻² (1 bar, equatorial; it is ≈ 12 m s⁻² at the poles)
+
+const saturn_radius = 58232kilometers
+const saturn_day    = 10hours + 39minutes + 22.4seconds
+const Ω             = 2π / saturn_day
+const g             = 10.44
+
+# ## Zonal winds
+#
+# Saturn's high-latitude winds, as eastward jets and polar vortices. Latitudes are
+# planetocentric. All values come from the observations quoted in the papers:
+#
+# | feature                 | latitude (PC)   | peak (m s⁻¹) | source |
+# |-------------------------|-----------------|--------------|--------|
+# | north polar vortex      | 88.3°N          | 140          | Cassini VIMS, 136 ± 6.5 at 88.3°N; ~150 (Sayanagi et al. 2018 review) |
+# | hexagon jet             | 75.5°N (78.1°N PG) | 104       | 104 ± 15 (review); 98.7 in Farrell & Ioannou (2017) |
+# | decagon jet             | 55.2°S (60.5°S PG) | 116       | Sánchez-Lavega et al. (2026); FWHM 2.8° ≈ 2700 km |
+# | southern polar jet      | 70.4°S (73.4°S PG) | 87        | 87 ± 12 (review) |
+# | south polar vortex      | 87.5°S          | 150          | ~150 (review) |
+#
+# Jets are Gaussian in distance from their axis. The hexagon jet has the width of the
+# Rostami et al. (2017) fit, exp[-3 (r - r₀)²] with r in units of R_d = 3200 km, so
+# σ ≈ 1300 km; the decagon jet has FWHM 2700 km, so σ ≈ 1150 km; the southern polar jet,
+# whose width we did not find quoted, takes σ = 1300 km.
+#
+# The polar vortices are u = U (r/r₀) exp[(1 - r²/r₀²)/2], with r the distance from the
+# pole, which peaks at U at r = r₀ and vanishes smoothly at the pole.
+#
+# We leave out the jets equatorward of the decagon jet (48°S and 32°S PG in Sánchez-Lavega
+# et al. 2026, and their northern counterparts), whose speeds we did not take from the
+# papers, and the equatorial superrotation. Replace `zonal_wind` with an observed profile
+# to include them.
+
+planetocentric(φ_graphic) = atand((54364 / 60268)^2 * tand(φ_graphic))
+
+gaussian_jet(φ; U, φ₀, σ) = U * exp(-(deg2rad(φ - φ₀) * saturn_radius)^2 / 2σ^2)
+
+function polar_vortex(φ; U, φ₀, pole)
+    r  = deg2rad(abs(pole - φ)) * saturn_radius
+    r₀ = deg2rad(abs(pole - φ₀)) * saturn_radius
+    return U * (r / r₀) * exp((1 - (r / r₀)^2) / 2)
+end
+
+const jets = (north_polar_vortex = (; U = 140, φ₀ = 88.3, pole = 90),
+              hexagon_jet        = (; U = 104, φ₀ = 75.5,  σ = 1300kilometers),
+              decagon_jet        = (; U = 116, φ₀ = planetocentric(-60.5), σ = 2700kilometers / (2sqrt(2log(2)))),
+              south_polar_jet    = (; U = 87,  φ₀ = -70.4, σ = 1300kilometers),
+              south_polar_vortex = (; U = 150, φ₀ = -87.5, pole = -90))
+
+function zonal_wind(φ)
+    j = jets
+    return polar_vortex(φ; j.north_polar_vortex...) * (φ > 60) +
+           polar_vortex(φ; j.south_polar_vortex...) * (φ < -60) +
+           gaussian_jet(φ; j.hexagon_jet...) +
+           gaussian_jet(φ; j.decagon_jet...) +
+           gaussian_jet(φ; j.south_polar_jet...)
+end
+
+# The polar-vortex profiles decay to below 10⁻⁴⁰ m s⁻¹ by ±60°, so the switches above
+# introduce no visible kink.
+#
+# ## Balanced free surface
+#
+# The free surface η is in gradient-wind balance with the zonal wind,
+#
+# ```math
+# \frac{g}{a} \frac{\mathrm{d}η}{\mathrm{d}φ} = - u \left ( f + \frac{u \tan φ}{a} \right ) ,
+# ```
+#
+# integrated from the South Pole with the midpoint rule on a fine table, then interpolated.
+# The area-weighted mean of η is removed, so the mean depth is H.
+
+function balanced_free_surface(; n = 36000)
+    φᶠ = range(-90, 90, length = n + 1)
+    φᶜ = (φᶠ[1:end-1] .+ φᶠ[2:end]) ./ 2
+    Δφ = deg2rad(step(φᶠ))
+    dηdφ(φ) = (u = zonal_wind(φ); - saturn_radius / g * u * (2Ω * sind(φ) + u * tand(φ) / saturn_radius))
+    ηᶠ = [0; cumsum(dηdφ.(φᶜ) .* Δφ)]
+    ηᶜ = (ηᶠ[1:end-1] .+ ηᶠ[2:end]) ./ 2
+    η̄ = sum(ηᶜ .* cosd.(φᶜ)) / sum(cosd.(φᶜ))
+    return φᶠ, ηᶠ .- η̄
+end
+
+const φ_table, η_table = balanced_free_surface()
+
+function balanced_η(φ)
+    x = (φ - first(φ_table)) / step(φ_table) + 1
+    i = clamp(floor(Int, x), 1, length(φ_table) - 1)
+    w = x - i
+    return (1 - w) * η_table[i] + w * η_table[i+1]
+end
+
+# The jets drop the surface by ~25 km from equator to pole in each hemisphere, so the layer
+# must be deeper than that: we default to H = 50 km, the top of the 5–50 km range of
+# Sánchez-Lavega et al. (2026). Then √(gH) ≈ 720 m s⁻¹ and the deformation radius is
+# ≈ 2200 km at the hexagon and ≈ 2700 km at the decagon, between their L_D ≈ 1330 km and the
+# R_d ≈ 2400–3200 km of Rostami et al. (2017).
+
+let h_min = H + minimum(η_table)
+    h_min > 0.2H || error("The layer is too thin: minimum depth $(h_min / 1e3) km for H = $(H / 1e3) km.")
+    c = sqrt(g * H)
+    @info @sprintf("H = %.1f km, minimum depth %.1f km, √(gH) = %.0f m/s, L_D = %.0f km at 75.5°N and %.0f km at 55.2°S",
+                   H / 1e3, h_min / 1e3, c, c / (2Ω * sind(75.5)) / 1e3, c / (2Ω * sind(55.2)) / 1e3)
+end
+
+# ## Perturbation
+#
+# No wavenumber is imposed. The free surface is perturbed by a sum of zonal wavenumbers
+# m = 1 to 32 with random phases, equal amplitudes and an RMS of 10 m in each hemisphere,
+# tapered to zero equatorward of 45°. That is ~10⁻³ of the jumps in η across the jets.
+
+const m_max = 32
+const phases = 2π .* rand(Xoshiro(seed), m_max, 2)
+
+function perturbation(λ, φ; amplitude = 10)
+    hemisphere = φ > 0 ? 1 : 2
+    taper = sind(clamp(abs(φ) - 45, 0, 45) * 2)^2
+    waves = sum(cos(m * deg2rad(λ) + phases[m, hemisphere]) for m in 1:m_max)
+    return amplitude * sqrt(2 / m_max) * taper * waves
+end
+
+# ## The model
+#
+# A single layer of fluid, as in the Yin-Yang example of Oceananigans: a
+# `HydrostaticFreeSurfaceModel` with one layer, no buoyancy, a `MutableVerticalDiscretization`
+# and an explicit free surface. Like Rostami et al. (2017) we add no explicit viscosity:
+# the upwinding of `WENOVectorInvariant` removes enstrophy at the grid scale.
+
+grid = YinYangGrid(arch; size = (3Nφ, Nφ, 1), halo = (5, 5, 3), radius = saturn_radius,
+                   z = MutableVerticalDiscretization((-H, 0)))
+
+model = HydrostaticFreeSurfaceModel(grid; buoyancy = nothing, tracers = (),
+                                    coriolis = HydrostaticSphericalCoriolis(rotation_rate = Ω),
+                                    free_surface = ExplicitFreeSurface(gravitational_acceleration = g),
+                                    momentum_advection = WENOVectorInvariant(order = 5),
+                                    timestepper = :SplitRungeKutta3)
+
+# `set!` takes the eastward velocity and rotates it into each panel's basis.
+
+set!(model, u = (λ, φ, z) -> zonal_wind(φ),
+            η = (λ, φ, z) -> balanced_η(φ) + perturbation(λ, φ))
+
+# ## Time step
+#
+# The smallest cells are on the panels' edges at ±45° panel latitude. Gravity waves at
+# √(gH) plus the fastest wind cross a fraction 0.3 of them per step.
+
+Δφ = 90 / Nφ # approximate panel spacing in degrees
+Δx_min = saturn_radius * deg2rad(Δφ) * cosd(47)
+Δt = 0.3 * Δx_min / (sqrt(g * H) + 150)
+
+simulation = Simulation(model; Δt, stop_time = stop_days * days)
+add_conservation_fixer!(simulation)
+
+wall_clock = Ref(time_ns())
+
+function progress(sim)
+    u, v, w = sim.model.velocities
+    elapsed = 1e-9 * (time_ns() - wall_clock[])
+    wall_clock[] = time_ns()
+    @info @sprintf("iter %d, t = %s (%.1f Saturn days), Δt = %.1f s, max|u| = %.1f m/s, max|v| = %.1f m/s, wall %s",
+                   iteration(sim), prettytime(sim), time(sim) / saturn_day, sim.Δt,
+                   maximum(abs, u), maximum(abs, v), prettytime(elapsed))
+    return nothing
+end
+
+add_callback!(simulation, progress, IterationInterval(max(1, round(Int, 1day / Δt))))
+
+# ## Output
+#
+# We save relative vorticity, η and the eastward and northward velocity, remapped onto a
+# global latitude-longitude grid at the panels' spacing, which makes zonal Fourier
+# analysis along circles of latitude straightforward (see `analyze.jl`).
+
+@inline ζᶜᶜᶜ(i, j, k, grid, u, v) = ℑxyᶜᶜᵃ(i, j, k, grid, ζ₃ᶠᶠᶜ, u, v)
+
+u, v, w = model.velocities
+ζ = Field(KernelFunctionOperation{Center, Center, Center}(ζᶜᶜᶜ, grid, u, v))
+
+# η lives on the top face. The remapping wants a field at cell centers, so we copy η into one
+# after every time step (a cheap two-dimensional copy).
+η = model.free_surface.displacement
+ηᶜ = CenterField(grid)
+
+function copy_free_surface!(sim)
+    for r in 1:2
+        interior(getregion(ηᶜ, r)) .= interior(getregion(η, r))
+    end
+    return nothing
+end
+
+copy_free_surface!(simulation)
+add_callback!(simulation, copy_free_surface!, IterationInterval(1))
+
+ζ_ll = remapped_field(ζ)
+η_ll = remapped_field(ηᶜ)
+u_ll, v_ll = remapped_field((u, v))
+
+outputs = (; ζ = ζ_ll, η = η_ll, u = u_ll, v = v_ll)
+
+simulation.output_writers[:fields] = JLD2Writer(model, outputs;
+                                                filename = prefix * ".jld2",
+                                                schedule = TimeInterval(out_days * days),
+                                                overwrite_files = true)
+
+@info @sprintf("Yin-Yang panels %d × %d (%.2f°), Δt = %.1f s, running for %s", 3Nφ, Nφ, Δφ, Δt, prettytime(stop_days * days))
+
+run!(simulation)
