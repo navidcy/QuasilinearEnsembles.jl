@@ -33,15 +33,21 @@ Pkg.add(url="https://github.com/navidcy/QuasilinearEnsembles.jl")
 ```julia
 using Oceananigans, QuasilinearEnsembles
 
-grid = LatitudeLongitudeGrid(size=(64, 16, 1), longitude=(0, 360), latitude=(60, 85),
+grid = LatitudeLongitudeGrid(size=(64, 32, 1), longitude=(0, 360), latitude=(-80, 80),
                              z=(-1, 0), topology=(Periodic, Bounded, Bounded))
 
 f, Pf = CenterField(grid), CenterField(grid)
-set!(f, (λ, φ, z) -> cosd(φ) + sind(6λ) * sind(2φ))
+set!(f, (λ, φ, z) -> cosd(5φ) + sind(6λ) * sind(2φ))
 
 project!(Pf, ZonalMean(), f)       # coherent part: the zonal mean
 complement!(f, ZonalMean(), Pf)    # eddies: f ← (I - P) f
 ```
+
+The flow splits exactly into its coherent part and its eddies, `f = P f + (I − P) f`:
+
+![f = Pf + (I − P)f on the sphere](docs/src/assets/projection.png)
+
+The figure is made by [`docs/readme_figure.jl`](docs/readme_figure.jl) with [Makie](https://docs.makie.org).
 
 ## Documentation
 
