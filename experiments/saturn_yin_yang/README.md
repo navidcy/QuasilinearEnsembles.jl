@@ -9,43 +9,65 @@ without any wavenumber being imposed.
 ## Model
 
 - **Equations.** Single-layer rotating shallow water. This is a one-layer
-  `HydrostaticFreeSurfaceModel` with a `MutableVerticalDiscretization` and an explicit
-  free surface, as in Oceananigans' Yin-Yang example.
+  `HydrostaticFreeSurfaceModel` with a `MutableVerticalDiscretization` (z⋆, so the depth is
+  H + η), as in Oceananigans' Yin-Yang example, with a split-explicit free surface.
 - **Grid.** `YinYangGrid` with Saturn's mean radius (58,232 km) and planetocentric
   latitudes. By default each panel has 1080 × 360 cells, a spacing of 0.25° (≈ 250 km).
 - **Rotation and gravity.** The System III period is 10 h 39 min 22.4 s, and g = 10.44 m s⁻².
-- **Depth.** The mean depth is H = 50 km. That gives √(gH) ≈ 720 m s⁻¹, with
-  L_D ≈ 2,300 km at 75.5°N and ≈ 2,700 km at 55°S.
+- **Depth.** The mean depth is H = 110 km for the Cassini profile. That gives
+  √(gH) ≈ 1,070 m s⁻¹, with L_D ≈ 3,400 km at 75.5°N and ≈ 4,000 km at 55°S. See below for why
+  it has to be this deep.
 - **Dissipation.** There is no explicit viscosity. As in Rostami et al. (2017), the only
   dissipation is numerical, here from the upwinding of `WENOVectorInvariant(order = 5)`.
-- **Initial state.** Zonal winds in gradient-wind balance with η (table below), plus a
+- **Initial state.** Zonal winds in gradient-wind balance with η (profiles below), plus a
   10 m RMS perturbation of η. The perturbation is a sum of zonal wavenumbers 1–32 with random
-  phases, poleward of 45° in each hemisphere.
-- **Forcing.** None. This is an initial-value problem: the jets are left to go unstable and
-  equilibrate.
+  phases.
+- **Forcing.** u and v are relaxed back toward the initial (observed) jets on a 30-day time
+  scale (`SATURN_RELAX_DAYS`; `Inf` turns it off). That keeps the jets from being eroded by
+  their instabilities, which grow in days. The relaxation acts on the full velocity, so it
+  also damps the waves at that weak rate. Wavenumbers are selected spontaneously, from the
+  random initial perturbation.
 
-| feature | latitude (planetocentric) | peak (m s⁻¹) | width | source |
-|---|---|---|---|---|
-| north polar vortex | 88.3°N | 140 | peak 1.7° from the pole | 136 ± 6.5 (Cassini VIMS) to ~150 (Sayanagi et al. 2018 review) |
-| hexagon jet | 75.5°N (78.1°N PG) | 104 | σ = 1,300 km | 104 ± 15 (review); width of the Rostami et al. 2017 fit |
-| decagon jet | 55.2°S (60.5°S PG) | 116 | FWHM 2,700 km | Sánchez-Lavega et al. 2026 |
-| southern polar jet | 70.4°S (73.4°S PG) | 87 | σ = 1,300 km (assumed) | 87 ± 12 (review) |
-| south polar vortex | 87.5°S | 150 | peak 2.5° from the pole | ~150 (review) |
+**Wind profile (`SATURN_PROFILE`).**
+
+- **`cassini` (default).** The observed cloud-level profile from five years of Cassini ISS
+  images (García-Melendo et al. 2011, Icarus 215, 62–74). It is archived in NASA's PDS as
+  [doi:10.17189/1518962](https://doi.org/10.17189/1518962) and copied here as
+  `data/contzonal.csv`.
+  - The profile is smoothed over 0.5° of latitude.
+  - North of 82.9°N, which the ISS profile does not cover, the southern polar profile is
+    mirrored.
+  - The wind is tapered to zero at the poles.
+  - The equatorial superrotation (385 m s⁻¹) is included. `SATURN_EQUATOR_CUTOFF = 25`
+    removes it and allows a time step about 3× longer.
+- **`idealised`.** Five eastward jets and polar vortices at their observed peaks:
+
+  | feature | latitude (planetocentric) | peak (m s⁻¹) | width | source |
+  |---|---|---|---|---|
+  | north polar vortex | 88.3°N | 140 | peak 1.7° from the pole | 136 ± 6.5 (Cassini VIMS) to ~150 (Sayanagi et al. 2018 review) |
+  | hexagon jet | 75.5°N (78.1°N PG) | 104 | σ = 1,300 km | 104 ± 15 (review); width of the Rostami et al. 2017 fit |
+  | decagon jet | 55.2°S (60.5°S PG) | 116 | FWHM 2,700 km | Sánchez-Lavega et al. 2026 |
+  | southern polar jet | 70.4°S (73.4°S PG) | 87 | σ = 1,300 km (assumed) | 87 ± 12 (review) |
+  | south polar vortex | 87.5°S | 150 | peak 2.5° from the pole | ~150 (review) |
 
 ## Choices that need your judgement
 
-- **H (or L_D) is the main knob.** All the jets are eastward and none of the westward jets
-  between them is included, so η falls by about 38 km from the equator to the poles. A layer
-  much thinner than about 45 km dries out. That rules out the H = 12.5 km (L_D ≈ 1,330 km) of
-  Sánchez-Lavega et al. (2026). Rostami et al. (2017) got wave 6 with R_d ≈ 2,400 to 3,200 km
-  (H ≈ 60 to 100 km here). Set `SATURN_DEPTH_KM` to explore. The script stops if the layer
-  gets thinner than 0.2 H.
-- **The wind profile is partial.** The jets equatorward of 60.5°S PG (48°S and 32°S PG), the
-  northern mid-latitude jets, the westward jets and the equatorial superrotation are left
-  out. The next step is to replace `zonal_wind` with an observed Cassini or HST profile.
-- **No forcing or drag.** The jets will be eroded by their instabilities. Farrell and Ioannou
-  (2017) instead maintain the jet with stochastic forcing. That can be added later as a
-  `Forcing` on u and v.
+- **H (or L_D) is the main knob.** Saturn's jets are almost all eastward; its westward jets
+  reach only about −20 m s⁻¹. In gradient-wind balance with one layer, the surface therefore
+  falls steeply toward both poles:
+  - for the Cassini profile, about 115 km from the equator to the North Pole, so the default
+    is H = 110 km (L_D ≈ 3,400 km at 75.5°N, close to the R_d ≈ 3,200 km of Rostami et al.
+    2017);
+  - for the idealised profile, about 38 km, so the default is H = 50 km.
+
+  A single layer cannot reach the H = 12.5 km (L_D ≈ 1,330 km) of Sánchez-Lavega et al.
+  (2026) with Saturn's whole profile. That needs one jet alone, or more layers. Set
+  `SATURN_DEPTH_KM` to explore. The script stops if the layer gets thinner than 0.2 H.
+- **The north polar cap is not observed in the Cassini ISS profile.** North of 82.9°N it is
+  the mirror of the south.
+- **Jet maintenance.** The relaxation is a crude stand-in for whatever maintains the jets.
+  Farrell and Ioannou (2017) instead maintain the jet with stochastic forcing, which is the
+  SSD route.
 
 ## Running
 
@@ -68,12 +90,15 @@ On Gadi, `saturn.pbs` runs the simulation on one V100, then the analysis and the
 
 The other environment variables are listed at the top of `saturn.jl`:
 
+- `SATURN_PROFILE`: `cassini` or `idealised`
+- `SATURN_EQUATOR_CUTOFF`: remove the wind equatorward of this latitude
 - `SATURN_NPHI`: cells per panel in latitude
 - `SATURN_DEPTH_KM`: the mean depth H
 - `SATURN_STOP_DAYS`
 - `SATURN_OUTPUT_DAYS`
 - `SATURN_SEED`
 - `SATURN_FREE_SURFACE`: `split` or `explicit`
+- `SATURN_RELAX_DAYS`: relaxation time scale toward the initial jets (`Inf`: none)
 - `SATURN_OUTPUT`
 
 The output is ζ, η, u and v, remapped every output interval onto a global latitude-longitude

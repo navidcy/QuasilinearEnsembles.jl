@@ -23,16 +23,21 @@
 # |---------------------|---------|----------------------------------------------------------|
 # | `SATURN_ARCH`       | `GPU`   | `GPU` or `CPU`                                            |
 # | `SATURN_NPHI`       | `360`   | cells in latitude per panel (panel is 3Nφ × Nφ; 360 → 0.25°) |
-# | `SATURN_DEPTH_KM`   | `50`    | mean layer depth H in km (sets the deformation radius)    |
+# | `SATURN_PROFILE`    | `cassini` | `cassini` (observed Cassini ISS profile) or `idealised` (five jets) |
+# | `SATURN_EQUATOR_CUTOFF` | `0` | if > 0, remove the wind equatorward of ± this latitude (degrees) |
+# | `SATURN_DEPTH_KM`   | `110` (`cassini`), `50` (`idealised`) | mean layer depth H in km |
 # | `SATURN_STOP_DAYS`  | `300`   | run length in Earth days                                  |
 # | `SATURN_OUTPUT_DAYS`| `1`     | output interval in Earth days                             |
 # | `SATURN_SEED`       | `1234`  | seed of the random initial perturbation                   |
 # | `SATURN_OUTPUT`     | `saturn_yin_yang` | output file prefix                             |
 # | `SATURN_FREE_SURFACE` | `split` | `split` (split-explicit) or `explicit` free surface      |
+# | `SATURN_RELAX_DAYS` | `30`    | time scale of relaxation of u, v toward the initial jets (`Inf`: none) |
 
 using Oceananigans
 using Oceananigans.Units
-using Oceananigans.Operators: ζ₃ᶠᶠᶜ, ℑxyᶜᶜᵃ
+using Oceananigans.Operators: ζ₃ᶠᶠᶜ, ℑxyᶜᶜᵃ, rotation_angle
+using Oceananigans.Grids: φnode
+using Oceananigans.Architectures: on_architecture
 using Oceananigans.MultiRegion: remapped_field, getregion
 using Printf
 using Random
@@ -41,12 +46,16 @@ getenv(name, default) = get(ENV, name, string(default))
 
 use_gpu    = getenv("SATURN_ARCH", "GPU") != "CPU"
 Nφ         = parse(Int,     getenv("SATURN_NPHI", 360))
-H          = parse(Float64, getenv("SATURN_DEPTH_KM", 50)) * kilometers
+profile    = getenv("SATURN_PROFILE", "cassini")
+profile in ("cassini", "idealised") || error("SATURN_PROFILE must be \"cassini\" or \"idealised\"; got \"$profile\".")
+equator_cutoff = parse(Float64, getenv("SATURN_EQUATOR_CUTOFF", 0))
+H          = parse(Float64, getenv("SATURN_DEPTH_KM", profile == "cassini" ? 110 : 50)) * kilometers
 stop_days  = parse(Float64, getenv("SATURN_STOP_DAYS", 300))
 out_days   = parse(Float64, getenv("SATURN_OUTPUT_DAYS", 1))
 seed       = parse(Int,     getenv("SATURN_SEED", 1234))
 prefix     = getenv("SATURN_OUTPUT", "saturn_yin_yang")
 free_surface_kind = getenv("SATURN_FREE_SURFACE", "split") # "split" or "explicit"
+relax_days = parse(Float64, getenv("SATURN_RELAX_DAYS", 30))
 
 # GPU() needs CUDA loaded first.
 use_gpu && @eval using CUDA
@@ -70,29 +79,35 @@ const g             = 10.44
 
 # ## Zonal winds
 #
-# Saturn's high-latitude winds, as eastward jets and polar vortices. Latitudes are
-# planetocentric. All values come from the observations quoted in the papers:
+# Two profiles, chosen with `SATURN_PROFILE`:
 #
-# | feature                 | latitude (PC)   | peak (m s⁻¹) | source |
-# |-------------------------|-----------------|--------------|--------|
-# | north polar vortex      | 88.3°N          | 140          | Cassini VIMS, 136 ± 6.5 at 88.3°N; ~150 (Sayanagi et al. 2018 review) |
-# | hexagon jet             | 75.5°N (78.1°N PG) | 104       | 104 ± 15 (review); 98.7 in Farrell & Ioannou (2017) |
-# | decagon jet             | 55.2°S (60.5°S PG) | 116       | Sánchez-Lavega et al. (2026); FWHM 2.8° ≈ 2700 km |
-# | southern polar jet      | 70.4°S (73.4°S PG) | 87        | 87 ± 12 (review) |
-# | south polar vortex      | 87.5°S          | 150          | ~150 (review) |
+# * `cassini` (default): the observed cloud-level profile of García-Melendo et al. (2011,
+#   Icarus 215, 62–74), from five years of Cassini ISS images in the continuum filters
+#   (CB2, CB3), as archived by NASA's PDS (García-Melendo et al. 2011, Saturn Zonal Wind
+#   bundle, https://doi.org/10.17189/1518962; file `data/contzonal.csv`: planetocentric
+#   latitude, planetographic latitude, u, σ_u, number of points). It covers 89.9°S to 82.9°N.
+#   We smooth it with a Gaussian of 0.5° in latitude. North of 82.9°N, where the ISS profile
+#   has no data, we use the southern profile mirrored (the south polar vortex peaks near
+#   150 m s⁻¹ at 88°S; the north polar vortex at 136 ± 6.5 m s⁻¹ at 88.3°N, from Cassini VIMS),
+#   blended over 81.5°–82.9°N. Within 1° of each pole u is tapered to zero.
+#   With `SATURN_EQUATOR_CUTOFF = φc` the wind is also smoothly removed equatorward of ±φc,
+#   which removes the 385 m s⁻¹ equatorial superrotation and lets the time step be ~3× longer.
 #
-# Jets are Gaussian in distance from their axis. The hexagon jet has the width of the
-# Rostami et al. (2017) fit, exp[-3 (r - r₀)²] with r in units of R_d = 3200 km, so
-# σ ≈ 1300 km; the decagon jet has FWHM 2700 km, so σ ≈ 1150 km; the southern polar jet,
-# whose width we did not find quoted, takes σ = 1300 km.
+# * `idealised`: five eastward Gaussian jets and polar vortices at their observed peaks, with
+#   nothing equatorward of ±50° and no westward jets:
 #
-# The polar vortices are u = U (r/r₀) exp[(1 - r²/r₀²)/2], with r the distance from the
-# pole, which peaks at U at r = r₀ and vanishes smoothly at the pole.
+#   | feature                 | latitude (PC)   | peak (m s⁻¹) | source |
+#   |-------------------------|-----------------|--------------|--------|
+#   | north polar vortex      | 88.3°N          | 140          | Cassini VIMS, 136 ± 6.5 at 88.3°N; ~150 (Sayanagi et al. 2018 review) |
+#   | hexagon jet             | 75.5°N (78.1°N PG) | 104       | 104 ± 15 (review); 98.7 in Farrell & Ioannou (2017) |
+#   | decagon jet             | 55.2°S (60.5°S PG) | 116       | Sánchez-Lavega et al. (2026); FWHM 2.8° ≈ 2700 km |
+#   | southern polar jet      | 70.4°S (73.4°S PG) | 87        | 87 ± 12 (review) |
+#   | south polar vortex      | 87.5°S          | 150          | ~150 (review) |
 #
-# We leave out the jets equatorward of the decagon jet (48°S and 32°S PG in Sánchez-Lavega
-# et al. 2026, and their northern counterparts), whose speeds we did not take from the
-# papers, and the equatorial superrotation. Replace `zonal_wind` with an observed profile
-# to include them.
+#   Jets are Gaussian in distance from their axis: σ ≈ 1300 km for the hexagon jet (the
+#   Rostami et al. 2017 fit), FWHM 2700 km for the decagon jet, and σ = 1300 km (assumed)
+#   for the southern polar jet. The polar vortices are u = U (r/r₀) exp[(1 - r²/r₀²)/2], with
+#   r the distance from the pole.
 
 planetocentric(φ_graphic) = atand((54364 / 60268)^2 * tand(φ_graphic))
 
@@ -110,7 +125,7 @@ const jets = (north_polar_vortex = (; U = 140, φ₀ = 88.3, pole = 90),
               south_polar_jet    = (; U = 87,  φ₀ = -70.4, σ = 1300kilometers),
               south_polar_vortex = (; U = 150, φ₀ = -87.5, pole = -90))
 
-function zonal_wind(φ)
+function idealised_wind(φ)
     j = jets
     return polar_vortex(φ; j.north_polar_vortex...) * (φ > 60) +
            polar_vortex(φ; j.south_polar_vortex...) * (φ < -60) +
@@ -119,9 +134,45 @@ function zonal_wind(φ)
            gaussian_jet(φ; j.south_polar_jet...)
 end
 
-# The polar-vortex profiles decay to below 10⁻⁴⁰ m s⁻¹ by ±60°, so the switches above
-# introduce no visible kink.
-#
+const cassini = let rows = [parse.(Float64, split(line, ',')) for line in eachline(joinpath(@__DIR__, "data", "contzonal.csv"))]
+    (φ = getindex.(rows, 1), u = getindex.(rows, 3))
+end
+
+function smoothed_cassini(φ; width = 0.5)
+    w = @. exp(-((cassini.φ - φ) / width)^2 / 2)
+    return sum(w .* cassini.u) / sum(w)
+end
+
+smoothstep(x) = (x = clamp(x, 0, 1); x^2 * (3 - 2x))
+
+function cassini_wind(φ)
+    φ_last = maximum(cassini.φ) # 82.9°N
+    w = smoothstep((φ - (φ_last - 1.4)) / 1.4) # 0 south of 81.5°N, 1 at 82.9°N
+    u = (1 - w) * smoothed_cassini(min(φ, φ_last)) + w * smoothed_cassini(-φ)
+    return u * smoothstep(90 - abs(φ)) # zero at the poles
+end
+
+equatorial_taper(φ) = equator_cutoff > 0 ? smoothstep((abs(φ) - equator_cutoff + 5) / 5) : 1.0
+
+observed_wind(φ) = profile == "cassini" ? cassini_wind(φ) * equatorial_taper(φ) : idealised_wind(φ)
+
+# The wind is tabulated every 0.02°, and the model (including the relaxation, on the GPU)
+# interpolates linearly in that table.
+
+const wind_table_φ = range(-90, 90, length = 9001)
+const wind_table_u = observed_wind.(wind_table_φ)
+
+@inline function interpolate_table(φ, table, φ₁, Δφ)
+    x = (φ - φ₁) / Δφ + 1
+    i = clamp(unsafe_trunc(Int, floor(x)), 1, length(table) - 1)
+    w = x - i
+    return @inbounds (1 - w) * table[i] + w * table[i+1]
+end
+
+zonal_wind(φ) = interpolate_table(φ, wind_table_u, first(wind_table_φ), step(wind_table_φ))
+
+const u_max = maximum(abs, wind_table_u)
+
 # ## Balanced free surface
 #
 # The free surface η is in gradient-wind balance with the zonal wind,
@@ -153,11 +204,14 @@ function balanced_η(φ)
     return (1 - w) * η_table[i] + w * η_table[i+1]
 end
 
-# The jets drop the surface by ~25 km from equator to pole in each hemisphere, so the layer
-# must be deeper than that: we default to H = 50 km, the top of the 5–50 km range of
-# Sánchez-Lavega et al. (2026). Then √(gH) ≈ 720 m s⁻¹ and the deformation radius is
-# ≈ 2200 km at the hexagon and ≈ 2700 km at the decagon, between their L_D ≈ 1330 km and the
-# R_d ≈ 2400–3200 km of Rostami et al. (2017).
+# Saturn's jets are almost all eastward (the westward ones reach only about −20 m s⁻¹), so
+# in gradient-wind balance the surface falls steeply toward both poles: by about 115 km from
+# the equator to the North Pole for the Cassini profile, and by about 38 km from 45° to the
+# poles for the idealised one. The layer must be deeper than that. The defaults are
+# H = 110 km for the Cassini profile (√(gH) ≈ 1070 m s⁻¹, L_D ≈ 3400 km at 75.5°N, close to
+# the R_d ≈ 3200 km of Rostami et al. 2017) and H = 50 km for the idealised profile
+# (L_D ≈ 2300 km at 75.5°N). The thinner layers of Sánchez-Lavega et al. (2026), 5–50 km,
+# are only possible for a single jet, not for Saturn's whole profile in one layer.
 
 let h_min = H + minimum(η_table)
     h_min > 0.2H || error("The layer is too thin: minimum depth $(h_min / 1e3) km for H = $(H / 1e3) km.")
@@ -169,15 +223,16 @@ end
 # ## Perturbation
 #
 # No wavenumber is imposed. The free surface is perturbed by a sum of zonal wavenumbers
-# m = 1 to 32 with random phases, equal amplitudes and an RMS of 10 m in each hemisphere,
-# tapered to zero equatorward of 45°. That is ~10⁻³ of the jumps in η across the jets.
+# m = 1 to 32 with random phases, equal amplitudes and an RMS of 10 m, with different phases in
+# each hemisphere, tapered to zero at the poles (and, for the idealised profile, equatorward
+# of 45°, where it has no jets). That is ~10⁻³ of the jumps in η across the jets.
 
 const m_max = 32
 const phases = 2π .* rand(Xoshiro(seed), m_max, 2)
 
 function perturbation(λ, φ; amplitude = 10)
     hemisphere = φ > 0 ? 1 : 2
-    taper = sind(clamp(abs(φ) - 45, 0, 45) * 2)^2
+    taper = profile == "cassini" ? smoothstep((90 - abs(φ)) / 5) : sind(clamp(abs(φ) - 45, 0, 45) * 2)^2
     waves = sum(cos(m * deg2rad(λ) + phases[m, hemisphere]) for m in 1:m_max)
     return amplitude * sqrt(2 / m_max) * taper * waves
 end
@@ -192,14 +247,15 @@ end
 # ## Time step and free surface
 #
 # The smallest cells are on the panels' edges at ±45° panel latitude. Gravity waves travel at
-# √(gH) ≈ 720 m s⁻¹, five times faster than the fastest wind.
+# √(gH), 720–1070 m s⁻¹, several times faster than the fastest wind U_max (150 m s⁻¹ at high
+# latitudes; 385 m s⁻¹ with the equatorial jet). We allow 20 m s⁻¹ more for the eddies.
 #
 # * With an `ExplicitFreeSurface` (as in the Oceananigans Yin-Yang example) the whole model
 #   steps at the gravity-wave limit: waves plus wind cross 0.3 of the smallest cell per step.
 # * With a `SplitExplicitFreeSurface` (the default here; the Double Drake case of the same
 #   example uses it on a Yin-Yang grid) only the free surface and the depth-integrated
 #   velocity are substepped at the gravity-wave limit, and the expensive WENO advection
-#   steps with the wind: the fastest wind (150 m s⁻¹) crosses 0.3 of the smallest cell.
+#   steps with the wind: the fastest wind crosses 0.3 of the smallest cell.
 #   The barotropic substeps span 2Δt, with a CFL of 0.7.
 
 Δφ = 90 / Nφ # approximate panel spacing in degrees
@@ -207,10 +263,10 @@ end
 c = sqrt(g * H)
 
 if free_surface_kind == "explicit"
-    Δt = 0.3 * Δx_min / (c + 150)
+    Δt = 0.3 * Δx_min / (c + u_max + 20)
     free_surface = ExplicitFreeSurface(gravitational_acceleration = g)
 elseif free_surface_kind == "split"
-    Δt = 0.3 * Δx_min / 150
+    Δt = 0.3 * Δx_min / (u_max + 20)
     substeps = ceil(Int, 2Δt * c / (0.7 * Δx_min))
     free_surface = SplitExplicitFreeSurface(; substeps, gravitational_acceleration = g, extend_halos = false)
 else
@@ -220,10 +276,44 @@ end
 grid = YinYangGrid(arch; size = (3Nφ, Nφ, 1), halo = (5, 5, 3), radius = saturn_radius,
                    z = MutableVerticalDiscretization((-H, 0)))
 
+# ## Relaxation toward the observed jets
+#
+# u and v are relaxed toward the initial, purely zonal wind on a time scale of
+# `SATURN_RELAX_DAYS` (30 days by default). This maintains the observed jets against their
+# own instabilities, standing in for whatever maintains them on Saturn. It also damps the
+# waves at the same rate, so it is kept weak: the jets' instabilities grow in days. Each panel
+# stores velocities in its own basis, rotated by θ from the geographic basis, so the eastward
+# target wind U is rotated into it, as for the wind stress in Oceananigans' Double Drake example.
+
+@inline function u_relaxation(i, j, k, grid, clock, fields, p)
+    φ = φnode(i, j, k, grid, Face(), Center(), Center())
+    θ = rotation_angle(i, j, grid, Face(), Center())
+    U = interpolate_table(φ, p.table, p.φ₁, p.Δφ)
+    return @inbounds - p.rate * (fields.u[i, j, k] - U * cos(θ))
+end
+
+@inline function v_relaxation(i, j, k, grid, clock, fields, p)
+    φ = φnode(i, j, k, grid, Center(), Face(), Center())
+    θ = rotation_angle(i, j, grid, Center(), Face())
+    U = interpolate_table(φ, p.table, p.φ₁, p.Δφ)
+    return @inbounds - p.rate * (fields.v[i, j, k] - U * sin(θ))
+end
+
+relaxation_parameters = (rate = 1 / (relax_days * days),
+                         table = on_architecture(arch, wind_table_u),
+                         φ₁ = first(wind_table_φ),
+                         Δφ = step(wind_table_φ))
+
+forcing = isfinite(relax_days) ?
+    (u = Forcing(u_relaxation; discrete_form = true, parameters = relaxation_parameters),
+     v = Forcing(v_relaxation; discrete_form = true, parameters = relaxation_parameters)) :
+    NamedTuple()
+
 model = HydrostaticFreeSurfaceModel(grid; buoyancy = nothing, tracers = (),
                                     coriolis = HydrostaticSphericalCoriolis(rotation_rate = Ω),
                                     free_surface,
                                     momentum_advection = WENOVectorInvariant(order = 5),
+                                    forcing,
                                     timestepper = :SplitRungeKutta3)
 
 # `set!` takes the eastward velocity and rotates it into each panel's basis.
@@ -285,7 +375,8 @@ simulation.output_writers[:fields] = JLD2Writer(model, outputs;
                                                 schedule = TimeInterval(out_days * days),
                                                 overwrite_files = true)
 
-@info @sprintf("Yin-Yang panels %d × %d (%.2f°), %s free surface, Δt = %.1f s, running for %s",
-               3Nφ, Nφ, Δφ, free_surface_kind, Δt, prettytime(stop_days * days))
+@info @sprintf("%s profile (max |u| %.0f m/s), Yin-Yang panels %d × %d (%.2f°), %s free surface, Δt = %.1f s, relaxation %s, running for %s",
+               profile, u_max, 3Nφ, Nφ, Δφ, free_surface_kind, Δt,
+               isfinite(relax_days) ? @sprintf("over %.0f days", relax_days) : "off", prettytime(stop_days * days))
 
 run!(simulation)
