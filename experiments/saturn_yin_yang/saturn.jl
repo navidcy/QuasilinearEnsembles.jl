@@ -14,7 +14,7 @@
 #
 # ```
 # julia --project experiments/saturn_yin_yang/saturn.jl              # GPU, 0.25° panels
-# SATURN_ARCH=CPU SATURN_NPHI=48 SATURN_STOP_DAYS=0.5 julia --project ... # quick CPU check
+# SATURN_ARCH=CPU SATURN_NPHI=180 SATURN_STOP_DAYS=1 julia -t 13 --project ...  # quick CPU check at 0.5°
 # ```
 #
 # Environment variables (all optional):

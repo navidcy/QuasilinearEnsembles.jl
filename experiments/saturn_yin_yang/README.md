@@ -76,8 +76,8 @@ without any wavenumber being imposed.
 julia --project=experiments/saturn_yin_yang -e 'using Pkg; Pkg.instantiate()'
 julia --project=experiments/saturn_yin_yang experiments/saturn_yin_yang/saturn.jl
 
-# A quick check on CPU at 1.9°
-SATURN_ARCH=CPU SATURN_NPHI=48 SATURN_STOP_DAYS=1 julia --project=experiments/saturn_yin_yang experiments/saturn_yin_yang/saturn.jl
+# A quick check on CPU at 0.5° (coarser grids imprint wavenumbers 4, 8, 12 on the polar jets)
+SATURN_ARCH=CPU SATURN_NPHI=180 SATURN_STOP_DAYS=1 julia -t 13 --project=experiments/saturn_yin_yang experiments/saturn_yin_yang/saturn.jl
 
 # Figures: polar PV maps, zonal-mean wind, and the time–wavenumber power of η near each jet
 julia --project=experiments/saturn_yin_yang experiments/saturn_yin_yang/analyze.jl saturn_yin_yang.jld2
