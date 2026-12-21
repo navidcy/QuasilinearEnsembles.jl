@@ -103,7 +103,7 @@ regions(f::AbstractField) = f.grid isa MultiRegionGrids ? [getregion(f, r) for r
 # Longitude and latitude of every node of a (Face, Face, Center) field, halos included,
 # laid out like `parent(ψ)`.
 function streamfunction_nodes(ψ)
-    grid = ψ.grid
+    grid = on_architecture(CPU(), ψ.grid)  # node lookups index grid arrays one by one
     is, js = axes(ψ.data, 1), axes(ψ.data, 2)
     Λ = [λnode(i, j, 1, grid, Face(), Face(), Center()) for i in is, j in js]
     Φ = [φnode(i, j, 1, grid, Face(), Face(), Center()) for i in is, j in js]

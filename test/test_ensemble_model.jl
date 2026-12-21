@@ -1,5 +1,6 @@
 using Oceananigans
 using Oceananigans.Advection: EnergyConserving
+using Oceananigans.Architectures: architecture, on_architecture
 using Oceananigans.BoundaryConditions: fill_halo_regions!
 using Oceananigans.MultiRegion: getregion, number_of_regions, MultiRegionGrids
 using Oceananigans.MultiRegion: latitude_longitude_grid, remap!, yin_yang_remapping
@@ -33,10 +34,14 @@ function set_streamfunction!(model, ψ_function)
     if grid isa MultiRegionGrids  # panel by panel: the difference is coordinate free
         u, v = model.velocities
         for r in 1:number_of_regions(grid)
-            panel, ψr = getregion(grid, r), getregion(ψ, r)  # CPU only: indexes arrays directly
+            # Evaluated on the CPU, since a field on one panel cannot be computed on its own.
+            panel = on_architecture(CPU(), getregion(grid, r))
+            ψr = on_architecture(CPU(), getregion(ψ, r).data)
             Nx, Ny, _ = size(panel)
-            interior(getregion(u, r), :, :, 1) .= [u_from_ψ(i, j, 1, panel, ψr) for i in 1:Nx, j in 1:Ny]
-            interior(getregion(v, r), :, :, 1) .= [v_from_ψ(i, j, 1, panel, ψr) for i in 1:Nx, j in 1:Ny]
+            ur = [u_from_ψ(i, j, 1, panel, ψr) for i in 1:Nx, j in 1:Ny]
+            vr = [v_from_ψ(i, j, 1, panel, ψr) for i in 1:Nx, j in 1:Ny]
+            interior(getregion(u, r), :, :, 1) .= on_architecture(architecture(grid), ur)
+            interior(getregion(v, r), :, :, 1) .= on_architecture(architecture(grid), vr)
         end
         fill_halo_regions!((u, v))
     else

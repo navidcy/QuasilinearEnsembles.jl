@@ -79,7 +79,8 @@ polar_cap(arch; Nλ=32, Nφ=16) = LatitudeLongitudeGrid(arch;
             for P in (ZonalCutoff(3), RotationalAverage(3))
                 project!(Pf, P, f)
                 project!(Pg, P, g)
-                @test sum(A .* interior(Pf) .* interior(g)) ≈ sum(A .* interior(f) .* interior(Pg)) rtol = 1e-12
+                f_, g_, Pf_, Pg_ = (Array(interior(q)) for q in (f, g, Pf, Pg))
+                @test sum(A .* Pf_ .* g_) ≈ sum(A .* f_ .* Pg_) rtol = 1e-12
             end
         end
 
