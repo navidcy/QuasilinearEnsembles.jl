@@ -39,7 +39,7 @@ using Random
 
 getenv(name, default) = get(ENV, name, string(default))
 
-arch       = getenv("SATURN_ARCH", "GPU") == "CPU" ? CPU() : GPU()
+use_gpu    = getenv("SATURN_ARCH", "GPU") != "CPU"
 Nφ         = parse(Int,     getenv("SATURN_NPHI", 360))
 H          = parse(Float64, getenv("SATURN_DEPTH_KM", 50)) * kilometers
 stop_days  = parse(Float64, getenv("SATURN_STOP_DAYS", 300))
@@ -48,7 +48,9 @@ seed       = parse(Int,     getenv("SATURN_SEED", 1234))
 prefix     = getenv("SATURN_OUTPUT", "saturn_yin_yang")
 free_surface_kind = getenv("SATURN_FREE_SURFACE", "split") # "split" or "explicit"
 
-arch isa GPU && @eval using CUDA
+# GPU() needs CUDA loaded first.
+use_gpu && @eval using CUDA
+arch = use_gpu ? GPU() : CPU()
 
 # ## Saturn
 #
