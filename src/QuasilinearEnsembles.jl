@@ -23,5 +23,6 @@ include("yin_yang_projections.jl")
 include("linearized_advection.jl")
 include("stochastic_forcing.jl")
 include("ensemble_model.jl")
+include("LinearStability.jl")
 
 end # module

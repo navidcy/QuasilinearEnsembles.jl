@@ -34,3 +34,4 @@ JuliaLocalPreferences.toml
 # Julia
 Manifest.toml
 docs/build/
+experiments/saturn_jet_stability/growth_rates.csv
