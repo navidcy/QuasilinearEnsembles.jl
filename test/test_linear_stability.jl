@@ -1,4 +1,5 @@
 using LinearAlgebra
+using Oceananigans.Units
 using QuasilinearEnsembles.LinearStability
 using QuasilinearEnsembles.LinearStability: stability_matrix
 using Test
@@ -50,7 +51,7 @@ end
         end
 
         # Relaxation of u and v damps a nondivergent mode at exactly the relaxation rate.
-        r = 1 / (10 * 86400)
+        r = 1 / 10days
         free, damped = (fastest(flow, 6; latitude = (55, 90), relaxation_rate) for relaxation_rate in (0, r))
         @test growth_rate(damped) ≈ growth_rate(free) - r rtol = 1e-3
     end

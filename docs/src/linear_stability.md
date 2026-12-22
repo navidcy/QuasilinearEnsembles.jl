@@ -28,29 +28,40 @@ We take a jet like the one that carries Saturn's hexagon: 104 m s⁻¹ at 75.5°
 
 ```@example stability
 using QuasilinearEnsembles.LinearStability
+using Oceananigans.Units
 using CairoMakie
 
-saturn = (radius = 58232e3, rotation_rate = 2π / 38362.4, gravitational_acceleration = 10.44)
+saturn = (radius = 58232kilometers, rotation_rate = 2π / 38362.4, gravitational_acceleration = 10.44)
 
 jet(width) = φ -> 104exp(-(deg2rad(φ - 75.5) * saturn.radius / width)^2 / 2)
 
-widths = (1300e3, 1900e3)
-flows = [BalancedZonalFlow(jet(width); depth = 110e3, saturn...) for width in widths]
+widths = (1300kilometers, 1900kilometers)
+flows = [BalancedZonalFlow(jet(width); depth = 110kilometers, saturn...) for width in widths]
 nothing # hide
 ```
 
 The layer is shallower on the poleward side of the jet, as gradient-wind balance requires. The deformation radius on the jet axis, in km, is
 
 ```@example stability
-[round(deformation_radius(flow, 75.5) / 1e3) for flow in flows]
+[round(deformation_radius(flow, 75.5) / kilometer) for flow in flows]
 ```
+
+We measure time in the planet's own days, that is, in rotation periods ``2π / Ω``. `Oceananigans.Units.day` is an Earth day, so in Earth days Saturn's day is
+
+```@example stability
+saturn_day = 2π / saturn.rotation_rate # s
+
+round(saturn_day / day, digits = 3)
+```
+
+A growth rate per Earth day is the rate per Saturn day divided by this number.
 
 Each call to [`normal_modes`](@ref QuasilinearEnsembles.LinearStability.normal_modes) solves for one zonal wavenumber and returns the fastest-growing mode first. We solve in the band 45°–90°N, whose southern end is far from the jet.
 
 ```@example stability
 wavenumbers = 1:13
 modes = [first(normal_modes(flow, m; latitude = (45, 90))) for m in wavenumbers, flow in flows]
-growth_rates = 86400growth_rate.(modes) # per day
+growth_rates = growth_rate.(modes) .* saturn_day # per Saturn day
 
 fastest = [wavenumbers[argmax(rates)] for rates in eachcol(growth_rates)]
 ```
@@ -58,18 +69,18 @@ fastest = [wavenumbers[argmax(rates)] for rates in eachcol(growth_rates)]
 The wider jet favours a lower wavenumber and is less unstable:
 
 ```@example stability
-labels = ["$(round(Int, width / 1e3)) km" for width in widths]
+labels = ["$(round(Int, width / kilometer)) km" for width in widths]
 colors = Makie.wong_colors()
 
 fig = Figure(size = (850, 350))
 ax_u = Axis(fig[1, 1], xlabel = "Zonal velocity (m s⁻¹)", ylabel = "Latitude (°)", limits = (nothing, (60, 90)))
 ax_h = Axis(fig[1, 2], xlabel = "Layer depth (km)", limits = ((0, 125), (60, 90)))
-ax_σ = Axis(fig[1, 3], xlabel = "Zonal wavenumber m", ylabel = "Growth rate (per day)", xticks = 0:2:12)
+ax_σ = Axis(fig[1, 3], xlabel = "Zonal wavenumber m", ylabel = "Growth rate (per Saturn day)", xticks = 0:2:12)
 
 φ = 60:0.1:90
 for (n, flow) in enumerate(flows)
     lines!(ax_u, zonal_velocity.(Ref(flow), φ), φ, color = colors[n])
-    lines!(ax_h, layer_depth.(Ref(flow), φ) ./ 1e3, φ, color = colors[n], label = labels[n])
+    lines!(ax_h, layer_depth.(Ref(flow), φ) ./ kilometer, φ, color = colors[n], label = labels[n])
     scatterlines!(ax_σ, wavenumbers, growth_rates[:, n], color = colors[n], marker = (:circle, :rect)[n])
 end
 hideydecorations!(ax_h, grid = false)
@@ -100,10 +111,10 @@ Colorbar(fig[1, 3], plt, label = "Surface displacement (normalised)")
 fig
 ```
 
-The pattern of each mode turns eastward with a period, in days, of
+The pattern of each mode turns eastward with a period, in Saturn days, of
 
 ```@example stability
-[round(2π / angular_velocity(modes[findfirst(==(m), wavenumbers), n]) / 86400, digits = 1) for (n, m) in enumerate(fastest)]
+[round(2π / angular_velocity(modes[findfirst(==(m), wavenumbers), n]) / saturn_day, digits = 1) for (n, m) in enumerate(fastest)]
 ```
 
 ### Several jets
@@ -111,14 +122,14 @@ The pattern of each mode turns eastward with a period, in days, of
 A wind with several jets has several unstable modes at each ``m``. [`energy_latitude`](@ref QuasilinearEnsembles.LinearStability.energy_latitude) tells which jet a mode belongs to. Here we add a second jet at 60°N:
 
 ```@example stability
-two_jets = BalancedZonalFlow(φ -> jet(1300e3)(φ) + 90exp(-(φ - 60)^2 / 3); depth = 110e3, saturn...)
+two_jets = BalancedZonalFlow(φ -> jet(1300kilometers)(φ) + 90exp(-(φ - 60)^2 / 3); depth = 110kilometers, saturn...)
 
 for mode in normal_modes(two_jets, 8; latitude = (40, 90), count = 2)
-    println(round(86400growth_rate(mode), digits = 2), " per day, centred at ", round(energy_latitude(mode), digits = 1), "°N")
+    println(round(growth_rate(mode) * saturn_day, digits = 2), " per Saturn day, centred at ", round(energy_latitude(mode), digits = 1), "°N")
 end
 ```
 
-`experiments/saturn_jet_stability` applies this to Saturn's hexagon and decagon jets with the observed Cassini winds.
+`experiments/saturn_jet_stability` applies this to Saturn's hexagon and decagon jets with the observed Cassini winds. It reports rates per Earth day.
 
 ## Tests
 
