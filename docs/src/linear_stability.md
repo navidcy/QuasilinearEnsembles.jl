@@ -63,17 +63,17 @@ colors = Makie.wong_colors()
 
 fig = Figure(size = (850, 350))
 ax_u = Axis(fig[1, 1], xlabel = "Zonal velocity (m s⁻¹)", ylabel = "Latitude (°)", limits = (nothing, (60, 90)))
-ax_h = Axis(fig[1, 2], xlabel = "Layer depth (km)", limits = ((0, nothing), (60, 90)))
+ax_h = Axis(fig[1, 2], xlabel = "Layer depth (km)", limits = ((0, 125), (60, 90)))
 ax_σ = Axis(fig[1, 3], xlabel = "Zonal wavenumber m", ylabel = "Growth rate (per day)", xticks = 0:2:12)
 
 φ = 60:0.1:90
 for (n, flow) in enumerate(flows)
     lines!(ax_u, zonal_velocity.(Ref(flow), φ), φ, color = colors[n])
-    lines!(ax_h, layer_depth.(Ref(flow), φ) ./ 1e3, φ, color = colors[n])
-    scatterlines!(ax_σ, wavenumbers, growth_rates[:, n], color = colors[n], label = labels[n], marker = (:circle, :rect)[n])
+    lines!(ax_h, layer_depth.(Ref(flow), φ) ./ 1e3, φ, color = colors[n], label = labels[n])
+    scatterlines!(ax_σ, wavenumbers, growth_rates[:, n], color = colors[n], marker = (:circle, :rect)[n])
 end
 hideydecorations!(ax_h, grid = false)
-axislegend(ax_σ, "Jet width", position = :lt)
+axislegend(ax_h, "Jet width", position = :lc)
 fig
 ```
 
