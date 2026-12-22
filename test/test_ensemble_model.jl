@@ -6,6 +6,7 @@ using Oceananigans.MultiRegion: latitude_longitude_grid, remap!, yin_yang_remapp
 using Oceananigans.Operators: δxᶜᶠᶜ, δyᶠᶜᶜ, Δxᶜᶠᶜ, Δyᶠᶜᶜ
 using Oceananigans.TimeSteppers: update_state!
 using QuasilinearEnsembles
+using QuasilinearEnsembles: LockstepUpdate
 using Test
 using Random
 
@@ -177,6 +178,72 @@ zonal_anomaly_size(f) = (x = Array(interior(f)); maximum(abs, x .- sum(x, dims =
             total = sum(Array(interior(member.velocities[name])) for member in model.members)
             @test maximum(abs, total) ≤ 1e-12 * max_abs(model.members[1].velocities[name])
         end
+    end
+
+    @testset "LockstepUpdate skips the tendency computation" begin
+        model = ensemble_with_eddies(projection = ZonalMean())
+        member = model.members[1]
+        time_step!(model, 600)
+        G = member.timestepper.Gⁿ.u
+        G_before, u_before = Array(interior(G)), Array(interior(member.velocities.u))
+
+        time_step!(member, 600; callbacks = LockstepUpdate())
+        @test Array(interior(member.velocities.u)) != u_before
+        @test Array(interior(G)) == G_before
+
+        update_state!(member)
+        @test Array(interior(G)) != G_before
+    end
+
+    # The lockstep step with a full `update_state!` at the end of each model's own step.
+    function time_step_with_full_updates!(model, Δt)
+        model.clock.iteration == 0 && initialize_ensemble!(model)
+        for m in (model.members..., model.coherent)
+            time_step!(m, Δt)
+        end
+        if !isnothing(model.stochastic_forcing)
+            foreach(m -> apply_stochastic_forcing!(m, model.stochastic_forcing, Δt), model.members)
+        end
+        enforce_projection!(model)
+        compute_eddy_flux!(model)
+        foreach(update_state!, (model.coherent, model.members...))
+    end
+
+    @testset "LockstepUpdate does not change the results ($(nameof(typeof(grid))), $P, $(nameof(typeof(free_surface))))" for
+        (grid, P, free_surface) in
+            ((LatitudeLongitudeGrid(arch; size = (24, 12, 3), longitude = (0, 360), latitude = (-80, 80), z = (-1000, 0)),
+              ZonalMean(), SplitExplicitFreeSurface(substeps = 20)),
+             (YinYangGrid(arch; size = (48, 16, 3), z = (-1000, 0)), ZonalMean(), ExplicitFreeSurface(gravitational_acceleration = 1)))
+
+        # Several layers and a buoyancy tracer, so that the vertical velocity and tracers matter.
+        models = map((time_step!, time_step_with_full_updates!)) do step!
+            forcing = RingForcing(grid; forcing_wavenumber = 3, energy_injection_rate = 1e-5, rng = Random.Xoshiro(4))
+            model = EnsembleQLModel(grid; ensemble_size = 2, projection = P, stochastic_forcing = forcing,
+                                    free_surface, coriolis = HydrostaticSphericalCoriolis(),
+                                    buoyancy = BuoyancyTracer(), tracers = :b)
+            set!(model.coherent, u = (λ, φ, z) -> 10 * cosd(φ) * (1 + z / 1000), v = (λ, φ, z) -> 0,
+                                 b = (λ, φ, z) -> 1e-5 * z)
+            for (n, member) in enumerate(model.members)
+                set!(member, u = (λ, φ, z) -> cosd(φ)^3 * sind((1 + n) * λ) * cos(π * z / 1000), v = (λ, φ, z) -> 0,
+                             b = (λ, φ, z) -> 1e-4 * cosd(φ)^3 * cosd((1 + n) * λ))
+            end
+            for _ in 1:4
+                step!(model, 300)
+            end
+            model
+        end
+
+        @test max_abs(models[1].members[1].velocities.w) > 0
+        for (a, b) in zip((models[1].coherent, models[1].members...), (models[2].coherent, models[2].members...))
+            for (qa, qb) in ((a.velocities.u, b.velocities.u), (a.velocities.v, b.velocities.v),
+                             (a.velocities.w, b.velocities.w), (a.tracers.b, b.tracers.b),
+                             (a.free_surface.displacement, b.free_surface.displacement),
+                             (a.timestepper.Gⁿ.u, b.timestepper.Gⁿ.u))
+                @test all(isfinite, Iterators.flatten(region_arrays(qa)))
+                @test region_arrays(qa) == region_arrays(qb)
+            end
+        end
+        @test region_arrays(models[1].eddy_flux.u) == region_arrays(models[2].eddy_flux.u)
     end
 
     @testset "Without eddies the coherent flow evolves on its own" begin
