@@ -48,13 +48,36 @@ relaxed over a day:
 |---|---|---|---|
 | 1 | 11 | 1.9 | 24 |
 | 0.1 | 7 (6 almost tied) | 0.29 | −3 |
-| 0.07 (default) | 6 (7 almost tied) | 0.18 | −7 |
+| 0.07 | 6 (7 almost tied) | 0.18 | −7 |
 | 0.04 | 6 | 0.07 | −6 |
-| 0.01 | 9 | 0.02 | 27 |
+| 0.01 (default) | 9 | 0.02 | 27 |
 
-So m = 6 is the fastest-growing mode, and drifts slowly, only for a deep layer roughly 15 to 25
-times thicker than the upper one. **The ratio was chosen with this table in view, so m = 6 here is
-tuned, not predicted.**
+So m = 6 grows fastest, and drifts slowly, only for a deep layer roughly 10 to 25 times thicker than
+the upper one. The default is a nearly passive deep layer, because MJ15's deep wind does not change.
+
+## Results so far
+
+CPU runs at 0.31° in latitude and 192 cells in longitude. None reached MJ15's 500 days.
+
+With the default (short) time step:
+
+| Jet | h₁/h₂ | jet relaxed over | length | outcome |
+|---|---|---|---|---|
+| 2 | 0.01 | 30 days | 54 days | a clean star-shaped meander, m = 8 then 7, at 5.6 m s⁻¹; the jet weakens to 38 m s⁻¹ |
+| 3 | 0.01 | 30 days | 75 days | no meander yet; the jet stays near its initial speed. L_d = 1,300 km is the same at day 67 |
+| 3 | 0.07 | 3 days | 61 days | m = 7 leads (0.19 per day, m = 6 at 0.18), then the jet breaks up |
+
+- Jet 2 behaves much as in MJ15. Jet 3, their hexagon, has not been reproduced.
+- At h₁/h₂ = 0.07 the growth rates match the table above, but baroclinic instability destroys the
+  jet, and relaxing its zonal mean does not prevent that.
+- In MJ15 the waves of jet 3 only appear after about 200 days, and the hexagon after about 320. With
+  a nearly passive deep layer our linear growth is just as slow, so jet 3 needs the full 500 days.
+
+With twice the time step, where grid-scale noise affects the outcome:
+
+- Jet 1 (h₁/h₂ = 0.07) became a vortex street with m = 12 at about 31 m s⁻¹.
+- Jet 3 (h₁/h₂ = 0.01) switched to a slow m = 6–7 meander around day 15–35. It looks like MJ15's
+  hexagon, but the noise started it.
 
 ## Running
 

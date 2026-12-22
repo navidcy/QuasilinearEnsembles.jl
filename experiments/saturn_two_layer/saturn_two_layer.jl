@@ -20,7 +20,7 @@
 # | `SATURN_JET_SPEED`    | by series | U₀ (m s⁻¹)                                                   |
 # | `SATURN_JET_CURVATURE`| by series | b (10⁻¹¹ m⁻¹ s⁻¹)                                            |
 # | `SATURN_LD_KM`        | `1100`    | deformation radius of the upper layer at the jet (km)        |
-# | `SATURN_THICKNESS_RATIO` | `0.07` | h₁/h₂, upper over lower layer thickness                      |
+# | `SATURN_THICKNESS_RATIO` | `0.01` | h₁/h₂, upper over lower layer thickness                      |
 # | `SATURN_DEEP_DAYS`    | `1`       | relaxation time of the lower layer to its wind (`Inf`: free) |
 # | `SATURN_RELAX_DAYS`   | `Inf`     | relaxation time of the upper layer to its jet                |
 # | `SATURN_RELAX`        | `mean`    | relax the zonal `mean` (channel only) or the `full` velocity |
@@ -51,7 +51,7 @@ Nλ         = parse(Int, getenv("SATURN_NLAMBDA", 256))
 Nφ         = parse(Int, getenv("SATURN_NPHI", channel ? 64 : 360))
 series     = parse(Int, getenv("SATURN_SERIES", 3))
 series in 1:3 || error("SATURN_SERIES must be 1, 2 or 3; got $series.")
-δ          = getfloat("SATURN_THICKNESS_RATIO", 0.07)
+δ          = getfloat("SATURN_THICKNESS_RATIO", 0.01)
 deep_days  = getfloat("SATURN_DEEP_DAYS", 1)
 relax_days = getfloat("SATURN_RELAX_DAYS", Inf)
 relax_kind = getenv("SATURN_RELAX", channel ? "mean" : "full")
@@ -187,6 +187,8 @@ end
 #
 # The time step resolves the wind plus the internal gravity waves, at most as fast
 # as f₀ L_d; the external gravity waves are substepped.
+# Twice this step runs without blowing up, but grid-scale noise then grows within days, most of all
+# with a thick lower layer, and sets off a meander that is not there with the shorter step.
 
 if channel
     grid = LatitudeLongitudeGrid(arch; size = (Nλ, Nφ, 2), halo = (5, 5, 5), radius,
@@ -199,7 +201,7 @@ else
     fastest_wind = maximum(abs, upper_table) + 20
 end
 
-Δt = getfloat("SATURN_DT", 0.7 * Δx_min / (f₀ * L_d + fastest_wind))
+Δt = getfloat("SATURN_DT", 0.35 * Δx_min / (f₀ * L_d + fastest_wind))
 substeps = max(5, ceil(Int, 2Δt * sqrt(g * H) / (0.7 * Δx_min)))
 free_surface = channel ? SplitExplicitFreeSurface(grid; substeps, gravitational_acceleration = g) :
                          SplitExplicitFreeSurface(; substeps, gravitational_acceleration = g, extend_halos = false)
