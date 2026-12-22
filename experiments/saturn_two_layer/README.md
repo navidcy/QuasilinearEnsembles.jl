@@ -24,9 +24,15 @@ mean/eddy split.
 - **Planet.** Latitudes are planetographic, on a sphere with the polar radius of curvature of
   the spheroid (66,813 km). That gives the right f and, to 0.5%, the right circumference at the jet.
 - **Deformation radius.** 1,100 km for the upper layer, the value MJ15 quote.
-- **Maintaining the jet.** `SATURN_RELAX_DAYS` relaxes the upper layer's zonal mean, which restores
-  the jet without damping the waves. MJ15 use a "Rayleigh forcing term" for the jet's losses but
-  give neither its form nor its time scale. It is off by default.
+- **Maintaining the jet.** The upper wind and the layer thickness are relaxed to the balanced initial
+  state, over `SATURN_RELAX_DAYS` (off by default) and `SATURN_RELAX_H_DAYS` (the same unless set).
+  - On the channel only the zonal means are relaxed, which restores the jet without damping the waves.
+  - Between fixed levels the buoyancy plays the part of the thickness, so b is relaxed in both levels.
+  - Relaxing the winds alone lets the thickness drift away from balance with them. It also damps
+    short waves more than long ones. In a narrow channel with τ = 10 days, it lowers the growth rate by
+    0.046 per day for m = 8 and 0.08 for m = 16. Relaxing both lowers each by 0.1 = 1/τ, so
+    the fastest-growing wave stays the same.
+  - MJ15 use a "Rayleigh forcing term" for the jet's losses but give neither its form nor its time scale.
 
 ## Two z-levels are not two density layers
 
@@ -81,7 +87,8 @@ Saturn's observed winds and both polar vortices above, and a deep wind that is
 `SATURN_DEEP_FRACTION` times those winds below, poleward of 50°. Equatorward of 45° the deep wind
 equals the wind above: gravity measurements suggest that Saturn's low-latitude jets are deep, and
 with a deep layer at rest below them the model blows up within two days at the seam between the
-panels. The planet, the winds and the relaxation of the full velocity are those of the one-layer experiment.
+panels. The planet and the winds are those of the one-layer experiment. The full fields are relaxed, not
+only their zonal means.
 
 The Yin-Yang grid itself seeds m = 4: at 0.5° its errors give v of about 0.1 m s⁻¹, mostly m = 4, in the
 first days. The random initial perturbation (`SATURN_NOISE`) has to be well above that, or the grid picks the wave.
@@ -90,16 +97,18 @@ first days. The random initial perturbation (`SATURN_NOISE`) has to be well abov
 be deep (L_d of about 2,600 km at the hexagon) or it vanishes at the poles. If the deep wind equals the
 cloud-level wind, there is no shear to balance, and L_d is free.
 
-Linear growth rates of the upper layer over a held deep wind (shallow-water equations on the
-sphere, observed winds, waves on each jet, winds relaxed over 30 days):
+Linear growth rates of the upper layer over a held deep wind, without relaxation (shallow-water
+equations on the sphere, observed winds, waves on each jet):
 
 | deep wind | L_d at 75.5°N (km) | hexagon jet: fastest m (per day) | decagon jet: fastest m (per day) |
 |---|---|---|---|
-| same as above | 1,300 | 6–7 (0.15) | almost stable (0.01) |
-| same as above | 1,450 | 6–7 (0.20) | 8–9 (0.10) |
-| **same as above** | **1,600** | **6–7 (0.25)** | **9–11 (0.17)** |
-| same as above | 2,000 | 7 (0.35) | 11–12 (0.33) |
-| none | 2,640 | 9–10 (0.37) | 15 or more (0.32) |
+| same as above | 1,300 | 6–7 (0.17) | almost stable (0.03) |
+| same as above | 1,450 | 6–8 (0.22) | 8–10 (0.11) |
+| **same as above** | **1,600** | **6–7 (0.27)** | **10–11 (0.19)** |
+| same as above | 2,000 | 7 (0.37) | 11–12 (0.35) |
+| none | 2,640 | 10 (0.40) | 15 or more (0.35) |
+
+Relaxing winds and thickness over τ lowers every rate by 1/τ, so by 0.1 per day for τ = 10 days.
 
 So at L_d = 1,600 km, the default here, waves close to the hexagon and the decagon grow fastest at the
 same time. Linear theory does not say which waves survive at large amplitude. The runs have to show that.
@@ -108,11 +117,12 @@ With no deep wind poleward of 50° and the same L_d, the static stability is 0.3
 hexagon near the poles and 1.5 of it at low latitudes. That is still stable, so the two cases can be
 compared at the same L_d. At 1,300 km it would vanish at the poles.
 
-Tested so far on CPU at 0.5°, with the upper wind relaxed over 30 days and a perturbation of 0.001:
+Tested so far:
 
-- **Deep wind equal to the cloud-level wind:** 3 days; the jets keep their speed and the eddies decay.
-- **No deep wind poleward of 50°:** 3.5 days; the jets stay balanced, but waves start to grow on both polar
-  vortices from day 3 (rms v of 0.4 to 0.6 m s⁻¹, m = 4). They are long waves, not grid-scale noise.
+- **CPU, 0.5°, 3 days, winds and thickness relaxed over 10 days:** with and without the deep wind, the jets keep
+  their speed and there is no grid-scale noise.
+- **V100, 0.25°, 20 days, only the winds relaxed over 10 days:** both cases run cleanly. With the deep
+  wind the hexagon jet has a small m = 5 meander by day 20. That is too short to say which wave lasts.
 
 ## Running
 
@@ -126,7 +136,7 @@ julia --project=experiments/saturn_two_layer experiments/saturn_two_layer/animat
 For the whole planet:
 
 ```sh
-SATURN_ARCH=GPU SATURN_WINDS=cassini SATURN_RELAX_DAYS=30 julia --project=experiments/saturn_two_layer experiments/saturn_two_layer/saturn_two_layer.jl
+SATURN_ARCH=GPU SATURN_WINDS=cassini SATURN_RELAX_DAYS=10 julia --project=experiments/saturn_two_layer experiments/saturn_two_layer/saturn_two_layer.jl
 julia --project=experiments/saturn_two_layer experiments/saturn_two_layer/analyze_global.jl saturn_two_layer.jld2
 ```
 

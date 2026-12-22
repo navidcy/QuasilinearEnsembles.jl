@@ -29,7 +29,8 @@
 # | `SATURN_THICKNESS_RATIO` | `0.01` | h₁/h₂, upper over lower layer thickness                      |
 # | `SATURN_DEEP_DAYS`    | `1`       | relaxation time of the lower layer to its wind (`Inf`: free) |
 # | `SATURN_RELAX_DAYS`   | `Inf`     | relaxation time of the upper layer to its jet                |
-# | `SATURN_RELAX`        | `mean`    | relax the zonal `mean` (channel only) or the `full` velocity |
+# | `SATURN_RELAX_H_DAYS` | as `SATURN_RELAX_DAYS` | relaxation time of the layer thickness (`Inf`: winds only) |
+# | `SATURN_RELAX`        | `mean`    | relax the zonal `mean` (channel only) or the `full` fields |
 # | `SATURN_NOISE`        | `0.01`    | perturbation, as a fraction of the jet's pressure drop       |
 # | `SATURN_SEED`         | `1234`    | seed of the perturbation's phases                            |
 # | `SATURN_STOP_DAYS`    | `500`     | run length (days)                                            |
@@ -65,6 +66,7 @@ series in 1:3 || error("SATURN_SERIES must be 1, 2 or 3; got $series.")
 δ          = getfloat("SATURN_THICKNESS_RATIO", 0.01)
 deep_days  = getfloat("SATURN_DEEP_DAYS", 1)
 relax_days = getfloat("SATURN_RELAX_DAYS", Inf)
+relax_h_days = getfloat("SATURN_RELAX_H_DAYS", relax_days)
 relax_kind = getenv("SATURN_RELAX", channel ? "mean" : "full")
 relax_kind == "full" || (relax_kind == "mean" && channel) || error("SATURN_RELAX must be \"full\", or \"mean\" on the channel; got \"$relax_kind\".")
 noise      = getfloat("SATURN_NOISE", 0.01)
@@ -219,8 +221,10 @@ end
 
 mean_b(φ) = (tabulated(φ, p₁_table) - tabulated(φ, p₂_table)) / d # (b₁ + b₂) / 2
 mean_b_anomaly(φ) = mean_b(φ) - mean_b(φ_jet)
-initial_b(λ, φ, z) = z > -h₁ ? h₂ / d * (mean_b_anomaly(φ) + perturbation(λ, φ)) :
-                               h₁ / d * (mean_b_anomaly(φ) + perturbation(λ, φ)) - Δb
+const upper_b_table = [h₂ / d * mean_b_anomaly(φ) for φ in table_φ]
+const lower_b_table = [h₁ / d * mean_b_anomaly(φ) - Δb for φ in table_φ]
+initial_b(λ, φ, z) = z > -h₁ ? tabulated(φ, upper_b_table) + h₂ / d * perturbation(λ, φ) :
+                               tabulated(φ, lower_b_table) + h₁ / d * perturbation(λ, φ)
 initial_η(λ, φ, z) = (tabulated(φ, p₁_table) + h₂ / d * h₁ * mean_b_anomaly(φ) / 2) / g
 initial_u(λ, φ, z) = tabulated(φ, z < -h₁ ? lower_table : upper_table)
 
@@ -260,18 +264,29 @@ free_surface = channel ? SplitExplicitFreeSurface(grid; substeps, gravitational_
 # The lower layer is held close to its wind by a fast relaxation. The upper layer can be
 # relaxed too: either its zonal mean only, which restores the jet without damping the waves, or
 # its full velocity.
+#
+# The target wind is balanced by a mass field, so that is relaxed as well, at a rate of its own. In a
+# layer model it would be the thickness h. Between fixed levels the buoyancy plays that part: h departs
+# from its balanced value in proportion to the departure of b₁ + b₂, split between the levels as h₂ : h₁.
+# So we relax b in both levels to its balanced profile. The free surface needs no relaxation of its own, because
+# it adjusts to b and the winds within a time step. Relaxing the winds stands for a momentum source, relaxing
+# h for radiative relaxation.
 
 @inline target(φ, k, p) = interpolate_table(φ, ifelse(k == 1, p.lower, p.upper), p.φ₁, p.Δφ)
 
+# The angle of a grid's own directions to east and north: zero on the channel, not on the Yin-Yang panels.
+@inline panel_angle(i, j, grid, ℓx, ℓy) = rotation_angle(i, j, grid, ℓx, ℓy)
+@inline panel_angle(i, j, grid::LatitudeLongitudeGrid, ℓx, ℓy) = zero(grid)
+
 @inline function u_relaxation(i, j, k, grid, clock, fields, p)
     φ = φnode(i, j, k, grid, Face(), Center(), Center())
-    U = target(φ, k, p) * cos(rotation_angle(i, j, grid, Face(), Center()))
+    U = target(φ, k, p) * cos(panel_angle(i, j, grid, Face(), Center()))
     return @inbounds - ifelse(k == 1, p.deep_rate, p.rate) * (fields.u[i, j, k] - U)
 end
 
 @inline function v_relaxation(i, j, k, grid, clock, fields, p)
     φ = φnode(i, j, k, grid, Center(), Face(), Center())
-    V = target(φ, k, p) * sin(rotation_angle(i, j, grid, Center(), Face()))
+    V = target(φ, k, p) * sin(panel_angle(i, j, grid, Center(), Face()))
     return @inbounds - ifelse(k == 1, p.deep_rate, p.rate) * (fields.v[i, j, k] - V)
 end
 
@@ -283,17 +298,32 @@ end
 @inline v_deep_relaxation(i, j, k, grid, clock, fields, p) =
     @inbounds - ifelse(k == 1, p.deep_rate, zero(p.deep_rate)) * fields.v[i, j, k]
 
-parameters = (deep_rate = 1 / (deep_days * days), rate = 1 / (relax_days * days),
+@inline function b_relaxation(i, j, k, grid, clock, fields, p)
+    φ = φnode(i, j, k, grid, Center(), Center(), Center())
+    B = interpolate_table(φ, ifelse(k == 1, p.lower_b, p.upper_b), p.φ₁, p.Δφ)
+    return @inbounds - p.h_rate * (fields.b[i, j, k] - B)
+end
+
+@inline function b_mean_relaxation(i, j, k, grid, clock, fields, p)
+    φ = φnode(j, grid, Center())
+    B = interpolate_table(φ, ifelse(k == 1, p.lower_b, p.upper_b), p.φ₁, p.Δφ)
+    return @inbounds - p.h_rate * (p.b̄[1, j, k] - B)
+end
+
+parameters = (deep_rate = 1 / (deep_days * days), rate = 1 / (relax_days * days), h_rate = 1 / (relax_h_days * days),
               lower = on_architecture(arch, lower_table), upper = on_architecture(arch, upper_table),
+              lower_b = on_architecture(arch, lower_b_table), upper_b = on_architecture(arch, upper_b_table),
               φ₁ = first(table_φ), Δφ = step(table_φ))
 
 if relax_kind == "mean"
-    ū = Field{Nothing, Center, Center}(grid)
+    ū, b̄ = Field{Nothing, Center, Center}(grid), Field{Nothing, Center, Center}(grid)
     forcing = (u = Forcing(u_mean_relaxation; discrete_form = true, parameters = (; parameters..., ū)),
-               v = Forcing(v_deep_relaxation; discrete_form = true, parameters))
+               v = Forcing(v_deep_relaxation; discrete_form = true, parameters),
+               b = Forcing(b_mean_relaxation; discrete_form = true, parameters = (; parameters..., b̄)))
 else
     forcing = (u = Forcing(u_relaxation; discrete_form = true, parameters),
-               v = Forcing(v_relaxation; discrete_form = true, parameters))
+               v = Forcing(v_relaxation; discrete_form = true, parameters),
+               b = Forcing(b_relaxation; discrete_form = true, parameters))
 end
 
 # ## The model
@@ -321,14 +351,16 @@ simulation = Simulation(model; Δt, stop_time = stop_days * days)
 cassini && add_conservation_fixer!(simulation)
 
 if relax_kind == "mean"
-    zonal_mean = Field(Average(model.velocities.u, dims = 1))
-    function update_zonal_mean!(sim)
-        compute!(zonal_mean)
-        interior(ū) .= interior(zonal_mean)
+    zonal_means = (ū => Field(Average(model.velocities.u, dims = 1)), b̄ => Field(Average(model.tracers.b, dims = 1)))
+    function update_zonal_means!(sim)
+        for (mean, average) in zonal_means
+            compute!(average)
+            interior(mean) .= interior(average)
+        end
         return nothing
     end
-    update_zonal_mean!(simulation)
-    add_callback!(simulation, update_zonal_mean!, IterationInterval(1))
+    update_zonal_means!(simulation)
+    add_callback!(simulation, update_zonal_means!, IterationInterval(1))
 end
 
 # The stratification b₁ - b₂ must stay positive. Where it does not, the layers overturn at the grid
@@ -375,12 +407,13 @@ simulation.output_writers[:fields] = JLD2Writer(model, outputs; filename = prefi
                                                 array_type = Array{Float32},
                                                 overwrite_files = true)
 
+time_scale(τ) = isfinite(τ) ? "over $τ days" : "off"
 case = cassini ? @sprintf("Cassini winds over %.2g times those winds poleward of 50°", deep_fraction) :
                  @sprintf("MJ15 series %d (U₀ = %.0f m/s, σ = %.0f km)", series, U₀, sqrt(U₀ / b₀) / 1e3)
 
-@info @sprintf("%s on %s: L_d = %.0f km, h₁/h₂ = %.2g, deep wind %s, upper %s relaxation %s, Δt = %.0f s, %d substeps",
+@info @sprintf("%s on %s: L_d = %.0f km, h₁/h₂ = %.2g, deep wind %s, relaxation of the upper %s wind %s and of the thickness %s, Δt = %.0f s, %d substeps",
                case, summary(grid), L_d / 1e3, δ,
                isfinite(deep_days) ? "held over $deep_days days" : "free", relax_kind,
-               isfinite(relax_days) ? "over $relax_days days" : "off", Δt, substeps)
+               time_scale(relax_days), time_scale(relax_h_days), Δt, substeps)
 
 run!(simulation)
