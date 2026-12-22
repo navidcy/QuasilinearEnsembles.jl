@@ -32,6 +32,7 @@
 # | `SATURN_OUTPUT`     | `saturn_yin_yang` | output file prefix                             |
 # | `SATURN_FREE_SURFACE` | `split` | `split` (split-explicit) or `explicit` free surface      |
 # | `SATURN_RELAX_DAYS` | `30`    | time scale of relaxation of u, v toward the initial jets (`Inf`: none) |
+# | `SATURN_RELAX_H_DAYS` | `SATURN_RELAX_DAYS` | time scale of relaxation of η toward its balanced initial state (`Inf`: none) |
 
 using Oceananigans
 using Oceananigans.Units
@@ -56,6 +57,7 @@ seed       = parse(Int,     getenv("SATURN_SEED", 1234))
 prefix     = getenv("SATURN_OUTPUT", "saturn_yin_yang")
 free_surface_kind = getenv("SATURN_FREE_SURFACE", "split") # "split" or "explicit"
 relax_days = parse(Float64, getenv("SATURN_RELAX_DAYS", 30))
+relax_h_days = parse(Float64, getenv("SATURN_RELAX_H_DAYS", relax_days))
 
 # GPU() needs CUDA loaded first.
 use_gpu && @eval using CUDA
@@ -284,6 +286,15 @@ grid = YinYangGrid(arch; size = (3Nφ, Nφ, 1), halo = (5, 5, 3), radius = satur
 # waves at the same rate, so it is kept weak: the jets' instabilities grow in days. Each panel
 # stores velocities in its own basis, rotated by θ from the geographic basis, so the eastward
 # target wind U is rotated into it, as for the wind stress in Oceananigans' Double Drake example.
+#
+# The free surface η, and with it the layer depth h = H + η, is relaxed toward the η̄(φ) that is
+# in gradient-wind balance with the target wind, on its own time scale `SATURN_RELAX_H_DAYS`
+# (by default the same as for the wind). The target (ū, η̄) is then a balanced pair, so the
+# relaxation does not pull the wind against the pressure gradient. Relaxing η is a mass source
+# and sink, like a radiative relaxation of the thickness; η̄ has zero area mean, so the net
+# source is small, and the conservation fixer removes any drift of the total volume.
+# `HydrostaticFreeSurfaceModel` takes a forcing on η with both the explicit and the
+# split-explicit free surface (it enters the barotropic substeps and the z⋆ grid velocity).
 
 @inline function u_relaxation(i, j, k, grid, clock, fields, p)
     φ = φnode(i, j, k, grid, Face(), Center(), Center())
@@ -299,15 +310,32 @@ end
     return @inbounds - p.rate * (fields.v[i, j, k] - U * sin(θ))
 end
 
+@inline function η_relaxation(i, j, k, grid, clock, fields, p)
+    φ = φnode(i, j, k, grid, Center(), Center(), Center())
+    η̄ = interpolate_table(φ, p.table, p.φ₁, p.Δφ)
+    return @inbounds - p.rate * (fields.η[i, j, grid.Nz + 1] - η̄)
+end
+
+η_relaxation_parameters = (rate = 1 / (relax_h_days * days),
+                           table = on_architecture(arch, η_table),
+                           φ₁ = first(φ_table),
+                           Δφ = step(φ_table))
+
 relaxation_parameters = (rate = 1 / (relax_days * days),
                          table = on_architecture(arch, wind_table_u),
                          φ₁ = first(wind_table_φ),
                          Δφ = step(wind_table_φ))
 
-forcing = isfinite(relax_days) ?
+wind_forcing = isfinite(relax_days) ?
     (u = Forcing(u_relaxation; discrete_form = true, parameters = relaxation_parameters),
      v = Forcing(v_relaxation; discrete_form = true, parameters = relaxation_parameters)) :
     NamedTuple()
+
+thickness_forcing = isfinite(relax_h_days) ?
+    (; η = Forcing(η_relaxation; discrete_form = true, parameters = η_relaxation_parameters)) :
+    NamedTuple()
+
+forcing = merge(wind_forcing, thickness_forcing)
 
 model = HydrostaticFreeSurfaceModel(grid; buoyancy = nothing, tracers = (),
                                     coriolis = HydrostaticSphericalCoriolis(rotation_rate = Ω),
@@ -377,6 +405,8 @@ simulation.output_writers[:fields] = JLD2Writer(model, outputs;
 
 @info @sprintf("%s profile (max |u| %.0f m/s), Yin-Yang panels %d × %d (%.2f°), %s free surface, Δt = %.1f s, relaxation %s, running for %s",
                profile, u_max, 3Nφ, Nφ, Δφ, free_surface_kind, Δt,
-               isfinite(relax_days) ? @sprintf("over %.0f days", relax_days) : "off", prettytime(stop_days * days))
+               (isfinite(relax_days) ? @sprintf("u, v over %.0f days", relax_days) : "u, v off") * ", " *
+               (isfinite(relax_h_days) ? @sprintf("η over %.0f days", relax_h_days) : "η off"),
+               prettytime(stop_days * days))
 
 run!(simulation)
