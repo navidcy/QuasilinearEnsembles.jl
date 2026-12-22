@@ -1,0 +1,39 @@
+#!/bin/bash
+# One two-layer run on one V100 on Gadi, then its figure. Instantiate the environment first (on
+# copyq or a login node with network):
+#
+#   julia --project=experiments/saturn_two_layer -e 'using Pkg; Pkg.instantiate()'
+#
+# Submit from the repository root, passing any of the variables listed in saturn_two_layer.jl:
+#
+#   qsub -v SATURN_SERIES=3,SATURN_RELAX_DAYS=30 experiments/saturn_two_layer/saturn_two_layer.pbs
+#
+#PBS -P fy29
+#PBS -q gpuvolta
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=96GB
+#PBS -l jobfs=10GB
+#PBS -l walltime=04:00:00
+#PBS -l storage=gdata/v45+gdata/v46+scratch/v46
+#PBS -l wd
+#PBS -N saturn_2l
+#PBS -j oe
+
+set -euo pipefail
+module load cuda/12.6.2
+
+export JULIA_DEPOT_PATH=${JULIA_DEPOT_PATH:-/g/data/v45/nc3020/.julia}
+export JULIA_CUDA_USE_COMPAT=false
+JULIA=${JULIA:-"julia +1.13"}
+
+OUT=${SATURN_OUTDIR:-/scratch/$PROJECT/$USER/saturn_two_layer}
+mkdir -p "$OUT"
+
+export SATURN_ARCH=GPU
+export SATURN_OUTPUT="$OUT/${SATURN_NAME:-saturn_two_layer_${PBS_JOBID%%.*}}"
+
+ENV_DIR=experiments/saturn_two_layer
+
+$JULIA --project=$ENV_DIR $ENV_DIR/saturn_two_layer.jl
+$JULIA --project=$ENV_DIR $ENV_DIR/analyze.jl "$SATURN_OUTPUT.jld2"
