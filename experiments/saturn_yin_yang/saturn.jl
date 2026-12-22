@@ -33,11 +33,15 @@
 # | `SATURN_FREE_SURFACE` | `split` | `split` (split-explicit) or `explicit` free surface      |
 # | `SATURN_RELAX_DAYS` | `30`    | time scale of relaxation of u, v toward the initial jets (`Inf`: none) |
 # | `SATURN_RELAX_H_DAYS` | `SATURN_RELAX_DAYS` | time scale of relaxation of η toward its balanced initial state (`Inf`: none) |
+# | `SATURN_PERTURBATION_M` | `10` | RMS of the random initial perturbation of η in metres (0: none) |
+# | `SATURN_TILT_DEG`   | `0`     | angle between Saturn's rotation axis and the grid's axis (degrees) |
+# | `SATURN_TILT_LON`   | `0`     | grid longitude toward which Saturn's north pole is tilted (degrees) |
 
 using Oceananigans
 using Oceananigans.Units
 using Oceananigans.Operators: ζ₃ᶠᶠᶜ, ℑxyᶜᶜᵃ, rotation_angle
-using Oceananigans.Grids: φnode
+using Oceananigans.Grids: λnode, φnode
+using Oceananigans.Coriolis: AbstractRotation
 using Oceananigans.Architectures: on_architecture
 using Oceananigans.MultiRegion: remapped_field, getregion
 using Printf
@@ -58,6 +62,12 @@ prefix     = getenv("SATURN_OUTPUT", "saturn_yin_yang")
 free_surface_kind = getenv("SATURN_FREE_SURFACE", "split") # "split" or "explicit"
 relax_days = parse(Float64, getenv("SATURN_RELAX_DAYS", 30))
 relax_h_days = parse(Float64, getenv("SATURN_RELAX_H_DAYS", relax_days))
+perturbation_rms = parse(Float64, getenv("SATURN_PERTURBATION_M", 10))
+tilt       = parse(Float64, getenv("SATURN_TILT_DEG", 0))
+tilt_lon   = parse(Float64, getenv("SATURN_TILT_LON", 0))
+
+include("saturn_frame.jl")
+const R = saturn_rotation(tilt, tilt_lon) # `nothing` without tilt
 
 # GPU() needs CUDA loaded first.
 use_gpu && @eval using CUDA
@@ -232,7 +242,7 @@ end
 const m_max = 32
 const phases = 2π .* rand(Xoshiro(seed), m_max, 2)
 
-function perturbation(λ, φ; amplitude = 10)
+function perturbation(λ, φ; amplitude = perturbation_rms)
     hemisphere = φ > 0 ? 1 : 2
     taper = profile == "cassini" ? smoothstep((90 - abs(φ)) / 5) : sind(clamp(abs(φ) - 45, 0, 45) * 2)^2
     waves = sum(cos(m * deg2rad(λ) + phases[m, hemisphere]) for m in 1:m_max)
@@ -296,35 +306,46 @@ grid = YinYangGrid(arch; size = (3Nφ, Nφ, 1), halo = (5, 5, 3), radius = satur
 # `HydrostaticFreeSurfaceModel` takes a forcing on η with both the explicit and the
 # split-explicit free surface (it enters the barotropic substeps and the z⋆ grid velocity).
 
+# With a tilted axis the target wind blows toward Saturn's east, at an angle α to the grid's
+# east, so the angle from the panel's basis is θ + α (see `saturn_frame.jl`).
+
 @inline function u_relaxation(i, j, k, grid, clock, fields, p)
+    λ = λnode(i, j, k, grid, Face(), Center(), Center())
     φ = φnode(i, j, k, grid, Face(), Center(), Center())
+    _, φs, α = saturn_coordinates(λ, φ, p.rotation)
     θ = rotation_angle(i, j, grid, Face(), Center())
-    U = interpolate_table(φ, p.table, p.φ₁, p.Δφ)
-    return @inbounds - p.rate * (fields.u[i, j, k] - U * cos(θ))
+    U = interpolate_table(φs, p.table, p.φ₁, p.Δφ)
+    return @inbounds - p.rate * (fields.u[i, j, k] - U * cos(θ + α))
 end
 
 @inline function v_relaxation(i, j, k, grid, clock, fields, p)
+    λ = λnode(i, j, k, grid, Center(), Face(), Center())
     φ = φnode(i, j, k, grid, Center(), Face(), Center())
+    _, φs, α = saturn_coordinates(λ, φ, p.rotation)
     θ = rotation_angle(i, j, grid, Center(), Face())
-    U = interpolate_table(φ, p.table, p.φ₁, p.Δφ)
-    return @inbounds - p.rate * (fields.v[i, j, k] - U * sin(θ))
+    U = interpolate_table(φs, p.table, p.φ₁, p.Δφ)
+    return @inbounds - p.rate * (fields.v[i, j, k] - U * sin(θ + α))
 end
 
 @inline function η_relaxation(i, j, k, grid, clock, fields, p)
+    λ = λnode(i, j, k, grid, Center(), Center(), Center())
     φ = φnode(i, j, k, grid, Center(), Center(), Center())
-    η̄ = interpolate_table(φ, p.table, p.φ₁, p.Δφ)
+    φs = saturn_coordinates(λ, φ, p.rotation)[2]
+    η̄ = interpolate_table(φs, p.table, p.φ₁, p.Δφ)
     return @inbounds - p.rate * (fields.η[i, j, grid.Nz + 1] - η̄)
 end
 
 η_relaxation_parameters = (rate = 1 / (relax_h_days * days),
                            table = on_architecture(arch, η_table),
                            φ₁ = first(φ_table),
-                           Δφ = step(φ_table))
+                           Δφ = step(φ_table),
+                           rotation = R)
 
 relaxation_parameters = (rate = 1 / (relax_days * days),
                          table = on_architecture(arch, wind_table_u),
                          φ₁ = first(wind_table_φ),
-                         Δφ = step(wind_table_φ))
+                         Δφ = step(wind_table_φ),
+                         rotation = R)
 
 wind_forcing = isfinite(relax_days) ?
     (u = Forcing(u_relaxation; discrete_form = true, parameters = relaxation_parameters),
@@ -337,17 +358,64 @@ thickness_forcing = isfinite(relax_h_days) ?
 
 forcing = merge(wind_forcing, thickness_forcing)
 
+# ## Tilted rotation axis
+#
+# With `SATURN_TILT_DEG` > 0 Saturn's axis is tilted away from the grid's. The Coriolis
+# parameter is then f = 2Ω sin φₛ, with φₛ Saturn's latitude, on the same enstrophy-conserving
+# stencil as `HydrostaticSphericalCoriolis`, which is used without tilt.
+
+struct TiltedSphericalCoriolis{S, FT, P} <: AbstractRotation{S}
+    rotation_rate :: FT
+    scheme :: S
+    rotation :: P
+end
+
+@inline function sin_saturn_latitude(i, j, k, grid, ℓx, ℓy, R)
+    λ = λnode(i, j, k, grid, ℓx, ℓy, Center())
+    φ = φnode(i, j, k, grid, ℓx, ℓy, Center())
+    return R[7] * cosd(φ) * cosd(λ) + R[8] * cosd(φ) * sind(λ) + R[9] * sind(φ)
+end
+
+@inline Oceananigans.Coriolis.fᶠᶠᵃ(i, j, k, grid, c::TiltedSphericalCoriolis) =
+    2 * c.rotation_rate * sin_saturn_latitude(i, j, k, grid, Face(), Face(), c.rotation)
+
+@inline Oceananigans.Coriolis.fᶜᶜᵃ(i, j, k, grid, c::TiltedSphericalCoriolis) =
+    2 * c.rotation_rate * sin_saturn_latitude(i, j, k, grid, Center(), Center(), c.rotation)
+
+coriolis = isnothing(R) ? HydrostaticSphericalCoriolis(rotation_rate = Ω) :
+                          TiltedSphericalCoriolis(Ω, Oceananigans.Advection.EnstrophyConserving(), R)
+
 model = HydrostaticFreeSurfaceModel(grid; buoyancy = nothing, tracers = (),
-                                    coriolis = HydrostaticSphericalCoriolis(rotation_rate = Ω),
+                                    coriolis,
                                     free_surface,
                                     momentum_advection = WENOVectorInvariant(order = 5),
                                     forcing,
                                     timestepper = :SplitRungeKutta3)
 
-# `set!` takes the eastward velocity and rotates it into each panel's basis.
+# `set!` takes the velocity's components toward the grid's east and north and rotates them
+# into each panel's basis. The jets blow toward Saturn's east, at an angle α to the grid's.
 
-set!(model, u = (λ, φ, z) -> zonal_wind(φ),
-            η = (λ, φ, z) -> balanced_η(φ) + perturbation(λ, φ))
+function initial_u(λ, φ, z)
+    _, φs, α = saturn_coordinates(λ, φ, R)
+    return zonal_wind(φs) * cos(α)
+end
+
+function initial_v(λ, φ, z)
+    _, φs, α = saturn_coordinates(λ, φ, R)
+    return zonal_wind(φs) * sin(α)
+end
+
+function initial_η(λ, φ, z)
+    λs, φs, _ = saturn_coordinates(λ, φ, R)
+    return balanced_η(φs) + perturbation(λs, φs)
+end
+
+if isnothing(R)
+    set!(model, u = (λ, φ, z) -> zonal_wind(φ),
+                η = (λ, φ, z) -> balanced_η(φ) + perturbation(λ, φ))
+else
+    set!(model, u = initial_u, v = initial_v, η = initial_η)
+end
 
 simulation = Simulation(model; Δt, stop_time = stop_days * days)
 add_conservation_fixer!(simulation)
@@ -370,7 +438,9 @@ add_callback!(simulation, progress, IterationInterval(max(1, round(Int, 1day / �
 #
 # We save relative vorticity, η and the eastward and northward velocity, remapped onto a
 # global latitude-longitude grid at the panels' spacing, which makes zonal Fourier
-# analysis along circles of latitude straightforward (see `analyze.jl`).
+# analysis along circles of latitude straightforward (see `analyze.jl`). The latitude-longitude
+# grid is the grid's frame; with a tilt, `analyze.jl` and `animate.jl` resample it onto
+# Saturn's frame, using the tilt saved in the file.
 
 @inline ζᶜᶜᶜ(i, j, k, grid, u, v) = ℑxyᶜᶜᵃ(i, j, k, grid, ζ₃ᶠᶠᶜ, u, v)
 
@@ -401,10 +471,12 @@ outputs = (; ζ = ζ_ll, η = η_ll, u = u_ll, v = v_ll)
 simulation.output_writers[:fields] = JLD2Writer(model, outputs;
                                                 filename = prefix * ".jld2",
                                                 schedule = TimeInterval(out_days * days),
-                                                overwrite_files = true)
+                                                overwrite_files = true,
+                                                init = (file, model) -> (file["saturn_tilt"] = tilt;
+                                                                         file["saturn_tilt_longitude"] = tilt_lon))
 
-@info @sprintf("%s profile (max |u| %.0f m/s), Yin-Yang panels %d × %d (%.2f°), %s free surface, Δt = %.1f s, relaxation %s, running for %s",
-               profile, u_max, 3Nφ, Nφ, Δφ, free_surface_kind, Δt,
+@info @sprintf("%s profile (max |u| %.0f m/s), Yin-Yang panels %d × %d (%.2f°), %s free surface, Δt = %.1f s, axis tilt %.0f° toward %.0f°E, perturbation %.0f m, relaxation %s, running for %s",
+               profile, u_max, 3Nφ, Nφ, Δφ, free_surface_kind, Δt, tilt, tilt_lon, perturbation_rms,
                (isfinite(relax_days) ? @sprintf("u, v over %.0f days", relax_days) : "u, v off") * ", " *
                (isfinite(relax_h_days) ? @sprintf("η over %.0f days", relax_h_days) : "η off"),
                prettytime(stop_days * days))

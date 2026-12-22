@@ -52,6 +52,22 @@ without any wavenumber being imposed.
   | southern polar jet | 70.4°S (73.4°S PG) | 87 | σ = 1,300 km (assumed) | 87 ± 12 (review) |
   | south polar vortex | 87.5°S | 150 | peak 2.5° from the pole | ~150 (review) |
 
+## Tilting the axis: is a pattern a grid imprint?
+
+The Yin-Yang grid has its own axis, and near the poles its panels and their overlap have a
+four-fold structure that can seed m = 4. With `SATURN_TILT_DEG` > 0 Saturn's axis is tilted away
+from the grid's (`saturn_frame.jl`): the Coriolis parameter is 2Ω sin φₛ with φₛ Saturn's
+latitude, and the jets, η̄, the perturbation and the relaxation targets all follow Saturn's
+latitude and longitude. The output is still on the grid's latitude-longitude grid, with the tilt
+saved in the file; `analyze.jl` and `animate.jl` resample it onto Saturn's frame. A pattern that
+survives the tilt is not a grid imprint. A tilt of 40° toward 30°E puts Saturn's north pole at
+the grid's (30°E, 50°N), on the Yin panel near its edge, and its south pole on the Yang panel,
+away from both panels' points of symmetry.
+
+Checks at 0.5°: with no tilt the run is identical, bit for bit, to the code without the option.
+With a tilt of 40° and no perturbation or relaxation, the balanced jets stay as steady as without
+tilt over 2 days (RMS change of the eastward wind 0.43 m s⁻¹, against 0.24 m s⁻¹ untilted).
+
 ## Choices that need your judgement
 
 - **H (or L_D) is the main knob.** Saturn's jets are almost all eastward; its westward jets
@@ -102,6 +118,9 @@ The other environment variables are listed at the top of `saturn.jl`:
 - `SATURN_FREE_SURFACE`: `split` or `explicit`
 - `SATURN_RELAX_DAYS`: relaxation time scale of u, v toward the initial jets (`Inf`: none)
 - `SATURN_RELAX_H_DAYS`: relaxation time scale of η toward its balanced η̄ (default: `SATURN_RELAX_DAYS`; `Inf`: none)
+- `SATURN_PERTURBATION_M`: RMS of the random initial perturbation of η in metres (default 10; 0: none)
+- `SATURN_TILT_DEG`, `SATURN_TILT_LON`: tilt Saturn's rotation axis by this angle away from the grid's axis,
+  toward this grid longitude (default 0: no tilt)
 - `SATURN_OUTPUT`
 
 The output is ζ, η, u and v, remapped every output interval onto a global latitude-longitude

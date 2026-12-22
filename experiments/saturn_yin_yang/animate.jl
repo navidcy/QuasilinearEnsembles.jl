@@ -2,7 +2,9 @@
 #
 # Reads the latitude-longitude output of `saturn.jl` and records relative vorticity on the
 # sphere while the camera moves from above the north pole (the hexagon) down to the south
-# pole (the decagon). Each pole is labelled.
+# pole (the decagon). Each pole is labelled. If the run tilted Saturn's axis away from the
+# grid's (`SATURN_TILT_DEG`), the output is resampled onto Saturn's frame first, so the camera
+# still flies from Saturn's north pole to its south pole.
 #
 # ```
 # julia --project=experiments/saturn_yin_yang experiments/saturn_yin_yang/animate.jl saturn_yin_yang.jld2
@@ -39,8 +41,14 @@ times = ζt.times
 snapshots = findall(t -> t ≥ first_day * 86400, times)
 
 grid = ζt.grid
-λ = Array(λnodes(grid, Center()))[1:coarsen:end]
-φ = Array(φnodes(grid, Center()))[1:coarsen:end]
+λ_full = Array(λnodes(grid, Center()))
+φ_full = Array(φnodes(grid, Center()))
+λ = λ_full[1:coarsen:end]
+φ = φ_full[1:coarsen:end]
+
+include("saturn_frame.jl")
+tilt, tilt_lon = jldopen(saturn_tilt, filename)
+resample = SaturnResampler(λ_full, φ_full, saturn_rotation(tilt, tilt_lon))
 
 # Points on the unit sphere, with the longitude closed so the surface has no seam
 λc = [λ; λ[1] + 360]
@@ -49,7 +57,7 @@ y = [cosd(φⱼ) * sind(λᵢ) for λᵢ in λc, φⱼ in φ]
 z = [sind(φⱼ) for λᵢ in λc, φⱼ in φ]
 
 function vorticity(n)
-    ζ = Array(interior(ζt[n], :, :, 1))[1:coarsen:end, 1:coarsen:end]
+    ζ = resample(Array(interior(ζt[n], :, :, 1)))[1:coarsen:end, 1:coarsen:end]
     return vcat(ζ, ζ[1:1, :])
 end
 

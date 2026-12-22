@@ -12,6 +12,9 @@
 # ```
 # julia --project=experiments/saturn_yin_yang experiments/saturn_yin_yang/analyze.jl saturn_yin_yang.jld2
 # ```
+#
+# If the run tilted Saturn's axis away from the grid's (`SATURN_TILT_DEG`), the output is first
+# resampled onto Saturn's latitude and longitude, so everything below is in Saturn's frame.
 
 using Oceananigans
 using JLD2
@@ -32,6 +35,7 @@ H = parse(Float64, get(ENV, "SATURN_DEPTH_KM", "50")) * 1e3
 ζt = FieldTimeSeries(filename, "ζ"; backend = OnDisk())
 ηt = FieldTimeSeries(filename, "η"; backend = OnDisk())
 ut = FieldTimeSeries(filename, "u"; backend = OnDisk())
+vt = FieldTimeSeries(filename, "v"; backend = OnDisk())
 
 times = ζt.times
 Nt = length(times)
@@ -40,11 +44,21 @@ grid = ζt.grid
 φ = Array(φnodes(grid, Center()))
 Nλ, Nφ = length(λ), length(φ)
 
-snapshot(fts, n) = Array(interior(fts[n], :, :, 1))
+include("saturn_frame.jl")
+tilt, tilt_lon = jldopen(saturn_tilt, filename)
+resample = SaturnResampler(λ, φ, saturn_rotation(tilt, tilt_lon))
+tilt > 0 && @info @sprintf("Saturn's axis is tilted by %.0f° toward %.0f°E of the grid's: resampling onto Saturn's frame", tilt, tilt_lon)
+
+grid_snapshot(fts, n) = Array(interior(fts[n], :, :, 1))
+snapshot(fts, n) = resample(grid_snapshot(fts, n)) # scalars: ζ and η
+
+# Saturn's eastward velocity
+eastward_velocity(n) = isnothing(resample.rotation) ? grid_snapshot(ut, n) :
+                                                      first(resample(grid_snapshot(ut, n), grid_snapshot(vt, n)))
 
 # ## Zonal-mean wind
 
-ū(n) = vec(mean(snapshot(ut, n), dims = 1))
+ū(n) = vec(mean(eastward_velocity(n), dims = 1))
 
 fig = Figure(size = (500, 600))
 ax = Axis(fig[1, 1]; xlabel = "zonal-mean u (m s⁻¹)", ylabel = "latitude (planetocentric)",
