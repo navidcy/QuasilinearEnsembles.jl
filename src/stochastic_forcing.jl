@@ -94,8 +94,8 @@ end
 $(TypedMethodSignatures(defaults = true))
 
 White-in-time, non-divergent stochastic forcing of the horizontal velocity. The forcing is
-``\\boldsymbol{f} = \\hat{\\boldsymbol{z}} × ∇ψ_f``. The streamfunction ``ψ_f`` is a random
-combination of the real spherical harmonics with degrees ``ℓ_f - δℓ ≤ ℓ ≤ ℓ_f + δℓ``, where
+``\\boldsymbol{f} = \\hat{\\boldsymbol{z}} × \\boldsymbol{\\nabla} ψ_f``. The streamfunction ``ψ_f``
+is a random combination of the real spherical harmonics with degrees ``ℓ_f - δℓ ≤ ℓ ≤ ℓ_f + δℓ``, where
 ``ℓ_f`` is `forcing_wavenumber` and ``δℓ`` is `width`, with independent unit Gaussian
 coefficients. That makes it statistically isotropic and homogeneous on the sphere, and
 diagonal in ``(ℓ, m)``, as in the S3T formulation.
