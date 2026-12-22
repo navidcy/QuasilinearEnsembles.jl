@@ -1,6 +1,6 @@
 # Stochastic forcing
 
-[`RingForcing`](@ref) is white in time and non-divergent: ``\boldsymbol{f} = \hat{\boldsymbol{z}} \times \nabla \psi_f``. The streamfunction is a random combination of real spherical harmonics with degrees in a narrow ring, ``\ell_f - \delta\ell \le \ell \le \ell_f + \delta\ell``, and all orders ``m``:
+[`RingForcing`](@ref) is white in time and non-divergent: ``\boldsymbol{f} = \hat{\boldsymbol{z}} \times \boldsymbol{\nabla} \psi_f``. The streamfunction is a random combination of real spherical harmonics with degrees in a narrow ring, ``\ell_f - \delta\ell \le \ell \le \ell_f + \delta\ell``, and all orders ``m``:
 
 ```math
 \psi_f(\lambda, \varphi) = \sum_{\ell} \sum_{m} a_{\ell m}\, Y_{\ell m}(\lambda, \varphi), \qquad a_{\ell m} \sim \mathcal{N}(0, 1) \text{ independent}.
