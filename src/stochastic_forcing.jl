@@ -12,7 +12,7 @@ using Oceananigans.BoundaryConditions: fill_halo_regions!
 #####
 
 """
-    normalized_legendre(ℓmax, μ)
+$(TYPEDSIGNATURES)
 
 Return the matrix `P` whose entry `P[ℓ+1, m+1]` is ``\\bar{P}_ℓ^m(μ)`` for
 ``0 ≤ m ≤ ℓ ≤ ℓ_{\\max}``, normalised so that ``Y_ℓ^m(λ, μ) = \\bar{P}_ℓ^m(μ) e^{imλ}`` is
@@ -38,7 +38,7 @@ function normalized_legendre(ℓmax, μ)
 end
 
 """
-    real_spherical_harmonic_basis(λ, φ, ℓs)
+$(TYPEDSIGNATURES)
 
 Values of the real spherical harmonics with degrees in `ℓs` (all orders ``m``) at points
 with longitude `λ` and latitude `φ` (degrees). Returns a matrix of size
@@ -63,29 +63,6 @@ end
 ##### Ring forcing
 #####
 
-"""
-    RingForcing(grid; forcing_wavenumber, width = 1, energy_injection_rate,
-                envelope = nothing, rng = Random.default_rng())
-
-White-in-time, non-divergent stochastic forcing of the horizontal velocity. The forcing is
-``\\boldsymbol{f} = \\hat{\\boldsymbol{z}} × ∇ψ_f``. The streamfunction ``ψ_f`` is a random
-combination of the real spherical harmonics with degrees ``ℓ_f - δℓ ≤ ℓ ≤ ℓ_f + δℓ``, where
-``ℓ_f`` is `forcing_wavenumber` and ``δℓ`` is `width`, with independent unit Gaussian
-coefficients. That makes it statistically isotropic and homogeneous on the sphere, and
-diagonal in ``(ℓ, m)``, as in the S3T formulation.
-
-On grids that do not cover the sphere (for example a polar cap), pass an
-`envelope(λ, φ)` that vanishes at the boundaries. It multiplies ``ψ_f``.
-
-Each realisation is rescaled so that ``\\tfrac{1}{2}⟨|\\boldsymbol{f}|^2⟩`` equals
-`energy_injection_rate` exactly, where ``⟨⋅⟩`` is the area average.
-[`apply_stochastic_forcing!`](@ref) adds ``\\sqrt{Δt} \\, \\boldsymbol{f}`` to the
-velocities after a time step (Euler–Maruyama), so the expected energy injected per unit time
-is `energy_injection_rate`.
-
-The basis is evaluated once at every streamfunction node and stored, so the memory cost is
-(number of nodes) × (number of modes). This suits tests and moderate resolutions.
-"""
 struct RingForcing{G, B, P, U, V, R, FT}
     grid :: G
     bases :: B    # one basis matrix per region
@@ -113,6 +90,30 @@ function streamfunction_nodes(ψ)
     return copyto!(zeros(size(Λ)), Λ), copyto!(zeros(size(Φ)), Φ)
 end
 
+"""
+$(TYPEDSIGNATURES)
+
+White-in-time, non-divergent stochastic forcing of the horizontal velocity. The forcing is
+``\\boldsymbol{f} = \\hat{\\boldsymbol{z}} × ∇ψ_f``. The streamfunction ``ψ_f`` is a random
+combination of the real spherical harmonics with degrees ``ℓ_f - δℓ ≤ ℓ ≤ ℓ_f + δℓ``, where
+``ℓ_f`` is `forcing_wavenumber` and ``δℓ`` is `width` (1 by default), with independent unit
+Gaussian coefficients. That makes it statistically isotropic and homogeneous on the sphere,
+and diagonal in ``(ℓ, m)``, as in the S3T formulation.
+
+On grids that do not cover the sphere (for example a polar cap), pass an `envelope(λ, φ)`
+that vanishes at the boundaries. It multiplies ``ψ_f``. By default there is no envelope
+(`nothing`). The random coefficients are drawn with `rng`, by default
+`Random.default_rng()`.
+
+Each realisation is rescaled so that ``\\tfrac{1}{2}⟨|\\boldsymbol{f}|^2⟩`` equals
+`energy_injection_rate` exactly, where ``⟨⋅⟩`` is the area average.
+[`apply_stochastic_forcing!`](@ref) adds ``\\sqrt{Δt} \\, \\boldsymbol{f}`` to the
+velocities after a time step (Euler–Maruyama), so the expected energy injected per unit time
+is `energy_injection_rate`.
+
+The basis is evaluated once at every streamfunction node and stored, so the memory cost is
+(number of nodes) × (number of modes). This suits tests and moderate resolutions.
+"""
 function RingForcing(grid; forcing_wavenumber, width = 1, energy_injection_rate,
                      envelope = nothing, rng = Random.default_rng())
 
@@ -143,7 +144,7 @@ Base.summary(f::RingForcing) = "RingForcing with $(f.number_of_modes) modes, ε 
 Base.show(io::IO, f::RingForcing) = print(io, summary(f))
 
 """
-    kinetic_energy(u, v)
+$(TYPEDSIGNATURES)
 
 Area-averaged kinetic energy per unit mass, ``\\tfrac{1}{2}(⟨u^2⟩ + ⟨v^2⟩)``, with ``⟨⋅⟩`` the
 area average.
@@ -157,7 +158,7 @@ end
 first_value(f) = f.grid isa MultiRegionGrids ? first(Array(interior(getregion(f, 1)))) : first(Array(interior(f)))
 
 """
-    draw!(forcing::RingForcing)
+$(TYPEDSIGNATURES)
 
 Draw a new realisation of the forcing into `forcing.fu` and `forcing.fv`, normalised so
 that ``\\tfrac{1}{2}⟨|\\boldsymbol{f}|^2⟩`` equals `energy_injection_rate`.
@@ -203,7 +204,7 @@ function axpy_data!(a::MultiRegionField, α, b::MultiRegionField)
 end
 
 """
-    apply_stochastic_forcing!(model, forcing, Δt)
+$(TYPEDSIGNATURES)
 
 Draw a new forcing realisation and add ``\\sqrt{Δt} \\, \\boldsymbol{f}`` to the model's
 horizontal velocities (an Euler–Maruyama increment). Call it once per time step, after

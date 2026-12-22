@@ -46,11 +46,7 @@ struct EnsembleQLModel{C, M, P, E, S, F} <: AbstractModel{Nothing, Nothing}
 end
 
 """
-    EnsembleQLModel(grid; ensemble_size,
-                    projection = ZonalMean(),
-                    momentum_advection = VectorInvariant(),
-                    stochastic_forcing = nothing,
-                    model_kwargs...)
+$(TYPEDSIGNATURES)
 
 Ensemble quasilinear model. It holds
 
@@ -59,9 +55,16 @@ Ensemble quasilinear model. It holds
 - `members`: `ensemble_size` `HydrostaticFreeSurfaceModel`s for the eddies, each with
   `Linearized(momentum_advection, coherent.velocities)`.
 
-`model_kwargs` (for example `coriolis`, `free_surface`, `closure`, `buoyancy`, `tracers`)
-are passed to every model. `stochastic_forcing` is a [`RingForcing`](@ref) or `nothing`;
-each member receives an independent realisation every time step.
+Keyword arguments
+=================
+
+- `ensemble_size` (required): the number of eddy members.
+- `projection`: the [`AbstractProjection`](@ref) that defines the coherent flow. Default: `ZonalMean()`.
+- `momentum_advection`: the momentum advection scheme. Default: `VectorInvariant()`.
+- `stochastic_forcing`: a [`RingForcing`](@ref) or `nothing` (default). Each member receives an
+  independent realisation every time step.
+- `model_kwargs` (for example `coriolis`, `free_surface`, `closure`, `buoyancy`, `tracers`) are
+  passed to every model.
 
 Each `time_step!` advances every model, adds the stochastic forcing to the
 members, removes the coherent part from the members (``I - P``, or the ensemble mean for
@@ -125,7 +128,7 @@ Base.getproperty(model::EnsembleQLModel, name::Symbol) =
 #####
 
 """
-    enforce_projection!(model::EnsembleQLModel)
+$(TYPEDSIGNATURES)
 
 Project the coherent flow, ``q ← P q``, and remove the coherent part from every member,
 ``q' ← (I - P) q'``. For `EnsembleMean()` the members have their ensemble mean removed.
@@ -196,7 +199,7 @@ end
 #####
 
 """
-    launch_regions!(kernel!, grid, args...)
+$(TYPEDSIGNATURES)
 
 Launch `kernel!(args...)` over the interior of `grid`, once per region on a multi-region
 grid. `args` that are the grid itself are replaced by the regional grid.
@@ -226,7 +229,7 @@ end
 end
 
 """
-    compute_eddy_flux!(model::EnsembleQLModel)
+$(TYPEDSIGNATURES)
 
 Compute the eddy forcing of the coherent flow, ``-P⟨N(u')⟩``, where ``N(u')`` is the
 momentum advection of each member by itself and ``⟨⋅⟩`` is the ensemble average.
@@ -263,7 +266,7 @@ end
 #####
 
 """
-    initialize_ensemble!(model::EnsembleQLModel)
+$(TYPEDSIGNATURES)
 
 Enforce the projection, compute the eddy flux and update every model's state. Called
 automatically on the first time step; call it yourself after `set!`ting the models
@@ -278,9 +281,11 @@ function initialize_ensemble!(model::EnsembleQLModel)
 end
 
 """
-    time_step!(model::EnsembleQLModel, Δt; euler = false)
+$(TYPEDSIGNATURES)
 
-Advance the coherent flow and every member by `Δt` in lockstep.
+Advance the coherent flow and every member by `Δt` in lockstep. With `euler = true` (default:
+`false`) the step is a forward Euler step. `callbacks` (none by default) are passed to the
+coherent model's `update_state!`.
 """
 function time_step!(model::EnsembleQLModel, Δt; callbacks = [], euler = false)
     model.clock.iteration == 0 && initialize_ensemble!(model)
@@ -332,7 +337,7 @@ end
 volume_sum(op) = sum(interior(compute!(Field(op))))
 
 """
-    advective_energy_transfer(model::EnsembleQLModel)
+$(TYPEDSIGNATURES)
 
 Return `(coherent, eddies)`: the rates at which momentum advection changes the kinetic
 energy of the coherent flow and the ensemble-mean kinetic energy of the eddies,

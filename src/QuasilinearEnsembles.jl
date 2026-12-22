@@ -18,6 +18,8 @@ export RingForcing, apply_stochastic_forcing!, kinetic_energy
 export EnsembleQLModel, FieldForcing, initialize_ensemble!, enforce_projection!, compute_eddy_flux!
 export advective_energy_transfer
 
+using DocStringExtensions
+
 include("projections.jl")
 include("yin_yang_projections.jl")
 include("linearized_advection.jl")

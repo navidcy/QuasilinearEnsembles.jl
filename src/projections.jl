@@ -109,11 +109,11 @@ P f(λ) = \\frac{1}{n} \\sum_{q=0}^{n-1} f(λ + 2πq/n) .
 ```
 
 This keeps the zonal wavenumbers ``m ∈ n\\mathbb{Z}``, so the coherent flow can carry an
-``n``-fold symmetric pattern such as Saturn's hexagon (``n = 6``). `RotationalAverage(1)` is
+`n`-fold symmetric pattern such as Saturn's hexagon (``n = 6``). `RotationalAverage(1)` is
 the identity.
 
 Requires a zonally periodic grid with uniform zonal spacing, and the number of cells in
-longitude, ``N_λ``, divisible by ``n``.
+longitude, ``N_λ``, divisible by `n`.
 """
 struct RotationalAverage <: AbstractProjection
     n :: Int
@@ -142,11 +142,12 @@ for Projection in (:ZonalMean, :ZonalCutoff, :RotationalAverage)
 end
 
 """
-    zonal_fourier_basis(Nλ, K, FT)
+$(TYPEDSIGNATURES)
 
 Orthonormal (in the discrete sum over `i`) basis of the zonal modes ``|m| ≤ K`` on `Nλ`
 equally spaced points, as the columns of an ``N_λ × (2K + 1)`` matrix. The span does not
 depend on where the points sit, so the same basis serves cell centres and faces.
+The element type `FT` is `Float64` by default.
 """
 function zonal_fourier_basis(Nλ, K, FT=Float64)
     θ = [2π * (i - 1) / Nλ for i in 1:Nλ]
@@ -191,7 +192,7 @@ function project!(out::AbstractField, P::RotationalAverage, field::AbstractField
 end
 
 """
-    complement!(field, P::AbstractProjection, scratch)
+$(TYPEDSIGNATURES)
 
 Remove the coherent part in place, ``f ← (I - P) f`` with ``f`` the `field`. `scratch` is a
 field with the same location as `field`, used to hold `P(field)`.

@@ -188,7 +188,7 @@ end
 #####
 
 """
-    project_vector!(Pu, Pv, P, u, v)
+$(SIGNATURES)
 
 Project the horizontal vector `(u, v)`. On latitude-longitude grids each component is
 projected separately; on Yin-Yang grids the geographic (eastward and northward) components
@@ -221,7 +221,7 @@ function project_vector!(Pu::MultiRegionField, Pv::MultiRegionField, P::Abstract
 end
 
 """
-    complement_vector!(u, v, P, su, sv)
+$(SIGNATURES)
 
 Remove the coherent part of the horizontal vector `(u, v)` in place, using the scratch
 fields `su` and `sv`.
