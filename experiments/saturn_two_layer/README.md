@@ -78,8 +78,13 @@ h₁/h₂ = 0.01, the jet's zonal mean relaxed over 30 days) did this:
 
 `SATURN_WINDS=cassini` runs the same two layers on the whole sphere (Yin-Yang grid, 0.25°), with
 Saturn's observed winds and both polar vortices above, and a deep wind that is
-`SATURN_DEEP_FRACTION` times those winds below. The planet, winds and relaxation (of the full
-velocity) are those of the one-layer experiment, so only the deep layer differs.
+`SATURN_DEEP_FRACTION` times those winds below, poleward of 50°. Equatorward of 45° the deep wind
+equals the wind above: gravity measurements suggest that Saturn's low-latitude jets are deep, and
+with a deep layer at rest below them the model blows up within two days at the seam between the
+panels. The planet, the winds and the relaxation of the full velocity are those of the one-layer experiment.
+
+The Yin-Yang grid itself seeds m = 4: at 0.5° its errors give v of about 0.1 m s⁻¹, mostly m = 4, in the
+first days. The random initial perturbation (`SATURN_NOISE`) has to be well above that, or the grid picks the wave.
 
 **Why a deep wind helps.** With one layer, the shape of that layer has to balance the winds, so it must
 be deep (L_d of about 2,600 km at the hexagon) or it vanishes at the poles. If the deep wind equals the
@@ -99,9 +104,15 @@ sphere, observed winds, waves on each jet, winds relaxed over 30 days):
 So at L_d = 1,600 km, the default here, waves close to the hexagon and the decagon grow fastest at the
 same time. Linear theory does not say which waves survive at large amplitude. The runs have to show that.
 
-With a deep layer at rest and the same L_d, the static stability is 0.32 of its value at the hexagon
-near the poles and 2.65 of it near the equator. That is still stable, so the two cases can be
+With no deep wind poleward of 50° and the same L_d, the static stability is 0.32 of its value at the
+hexagon near the poles and 1.5 of it at low latitudes. That is still stable, so the two cases can be
 compared at the same L_d. At 1,300 km it would vanish at the poles.
+
+Tested so far on CPU at 0.5°, with the upper wind relaxed over 30 days and a perturbation of 0.001:
+
+- **Deep wind equal to the cloud-level wind:** 3 days; the jets keep their speed and the eddies decay.
+- **No deep wind poleward of 50°:** 3.5 days; the jets stay balanced, but waves start to grow on both polar
+  vortices from day 3 (rms v of 0.4 to 0.6 m s⁻¹, m = 4). They are long waves, not grid-scale noise.
 
 ## Running
 

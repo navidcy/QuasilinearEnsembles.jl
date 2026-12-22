@@ -7,7 +7,7 @@
 # See README.md for the reasoning, the parameters and the results.
 #
 # With `SATURN_WINDS=cassini` it instead covers the whole sphere, with Saturn's observed winds,
-# both polar vortices included, over a deep wind that is a fraction of them. The question is then
+# both polar vortices included, over a deep wind that is a fraction of them at high latitudes. The question is then
 # whether the hexagon (75.5°N planetocentric) and the decagon (55.2°S) persist together.
 #
 # ```
@@ -18,7 +18,7 @@
 # |-----------------------|-----------|-------------------------------------------------------------|
 # | `SATURN_ARCH`         | `CPU`     | `GPU` or `CPU`                                               |
 # | `SATURN_WINDS`        | `mj15`    | `mj15` (one jet) or `cassini` (the observed winds, on `yinyang`) |
-# | `SATURN_DEEP_FRACTION` | `1`      | for `cassini`: deep wind over cloud-level wind; `0` is a deep layer at rest |
+# | `SATURN_DEEP_FRACTION` | `1`      | for `cassini`: deep wind over cloud-level wind poleward of 50°; `0` is no deep wind there |
 # | `SATURN_GRID`         | `channel` | `channel` (67.3°–87.3°N, as MJ15) or `yinyang` (whole sphere; always for `cassini`) |
 # | `SATURN_NLAMBDA`, `SATURN_NPHI` | `256`, `64` | channel cells in longitude and latitude (0.31°)  |
 # | `SATURN_NPHI`         | `360`     | for `yinyang`: cells per panel in latitude (0.25°)           |
@@ -30,7 +30,7 @@
 # | `SATURN_DEEP_DAYS`    | `1`       | relaxation time of the lower layer to its wind (`Inf`: free) |
 # | `SATURN_RELAX_DAYS`   | `Inf`     | relaxation time of the upper layer to its jet                |
 # | `SATURN_RELAX`        | `mean`    | relax the zonal `mean` (channel only) or the `full` velocity |
-# | `SATURN_NOISE`        | `0.01`; `0.001` for `cassini` | perturbation, as a fraction of the jet's pressure drop       |
+# | `SATURN_NOISE`        | `0.01`    | perturbation, as a fraction of the jet's pressure drop       |
 # | `SATURN_SEED`         | `1234`    | seed of the perturbation's phases                            |
 # | `SATURN_STOP_DAYS`    | `500`     | run length (days)                                            |
 # | `SATURN_OUTPUT_DAYS`  | `2`       | output interval (days)                                       |
@@ -67,7 +67,7 @@ deep_days  = getfloat("SATURN_DEEP_DAYS", 1)
 relax_days = getfloat("SATURN_RELAX_DAYS", Inf)
 relax_kind = getenv("SATURN_RELAX", channel ? "mean" : "full")
 relax_kind == "full" || (relax_kind == "mean" && channel) || error("SATURN_RELAX must be \"full\", or \"mean\" on the channel; got \"$relax_kind\".")
-noise      = getfloat("SATURN_NOISE", cassini ? 0.001 : 0.01)
+noise      = getfloat("SATURN_NOISE", 0.01)
 seed       = parse(Int, getenv("SATURN_SEED", 1234))
 stop_days  = getfloat("SATURN_STOP_DAYS", 500)
 out_days   = getfloat("SATURN_OUTPUT_DAYS", 2)
@@ -121,6 +121,11 @@ end
 # planetocentric latitude, planetographic latitude, u, σ_u, number of points), smoothed over 0.5°.
 # North of 82.9°N, where it has no data, it is blended into the mirrored southern profile, whose polar
 # vortex is about as strong as the northern one. The wind is tapered to zero within 1° of the poles.
+#
+# The deep wind is that wind times `SATURN_DEEP_FRACTION` poleward of 50°, and equal to it equatorward
+# of 45°. In between lies the minimum of the wind between two jets. Gravity measurements suggest that Saturn's
+# low-latitude jets are deep. With a deep layer at rest below them, 385 m/s of shear, the model also
+# blows up within two days where they cross the seam between the two panels.
 
 const observed = let rows = [parse.(Float64, split(line, ',')) for line in eachline(joinpath(@__DIR__, "data", "contzonal.csv"))]
     (φ = getindex.(rows, 1), u = getindex.(rows, 3))
@@ -138,10 +143,12 @@ function cassini_wind(φ)
     return u * smoothstep(90 - abs(φ))
 end
 
+deep_share(φ) = 1 + (deep_fraction - 1) * smoothstep((abs(φ) - 45) / 5)
+
 const φ₁, φ₂ = channel ? (67.3, 87.3) : (-90.0, 90.0)
 const table_φ = range(φ₁, φ₂, length = 18001)
 const upper_table = cassini ? cassini_wind.(table_φ) : upper_wind.(table_φ)
-const lower_table = cassini ? deep_fraction .* upper_table : lower_wind.(table_φ)
+const lower_table = cassini ? deep_share.(table_φ) .* upper_table : lower_wind.(table_φ)
 
 @inline function interpolate_table(φ, table, φ₁, Δφ)
     x = (φ - φ₁) / Δφ + 1
@@ -368,7 +375,7 @@ simulation.output_writers[:fields] = JLD2Writer(model, outputs; filename = prefi
                                                 array_type = Array{Float32},
                                                 overwrite_files = true)
 
-case = cassini ? @sprintf("Cassini winds over %.2g times those winds", deep_fraction) :
+case = cassini ? @sprintf("Cassini winds over %.2g times those winds poleward of 50°", deep_fraction) :
                  @sprintf("MJ15 series %d (U₀ = %.0f m/s, σ = %.0f km)", series, U₀, sqrt(U₀ / b₀) / 1e3)
 
 @info @sprintf("%s on %s: L_d = %.0f km, h₁/h₂ = %.2g, deep wind %s, upper %s relaxation %s, Δt = %.0f s, %d substeps",
