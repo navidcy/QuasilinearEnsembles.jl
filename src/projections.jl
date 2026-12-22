@@ -34,7 +34,7 @@ must be idempotent, ``P(P(f)) = P(f)``, and linear.
 abstract type AbstractProjection end
 
 """
-    EnsembleMean()
+$(TYPEDSIGNATURES)
 
 The coherent flow is the ensemble mean; no spatial projection is applied
 (``P = I`` on a single field).
@@ -42,7 +42,7 @@ The coherent flow is the ensemble mean; no spatial projection is applied
 struct EnsembleMean <: AbstractProjection end
 
 """
-    ZonalMean()
+$(TYPEDSIGNATURES)
 
 The coherent flow is the zonal (first-dimension) average, ``P f = (1/L_λ) ∫ f \\, \\mathrm{d}λ``.
 Valid on grids whose first dimension is periodic in longitude, for example a
@@ -81,7 +81,7 @@ function check_regular_zonal_spacing(grid::LatitudeLongitudeGrid)
 end
 
 """
-    ZonalCutoff(K)
+$(TYPEDSIGNATURES)
 
 Generalised quasilinear (GQL) projection: keep the zonal Fourier modes with
 ``|m| ≤ K`` and remove the rest. `ZonalCutoff(0)` is `ZonalMean()`.
@@ -100,7 +100,7 @@ struct ZonalCutoff <: AbstractProjection
 end
 
 """
-    RotationalAverage(n)
+$(TYPEDSIGNATURES)
 
 Average over rotations by ``2π/n`` about the polar axis,
 
@@ -142,12 +142,11 @@ for Projection in (:ZonalMean, :ZonalCutoff, :RotationalAverage)
 end
 
 """
-$(TYPEDSIGNATURES)
+$(TypedMethodSignatures(defaults = true))
 
 Orthonormal (in the discrete sum over `i`) basis of the zonal modes ``|m| ≤ K`` on `Nλ`
 equally spaced points, as the columns of an ``N_λ × (2K + 1)`` matrix. The span does not
 depend on where the points sit, so the same basis serves cell centres and faces.
-The element type `FT` is `Float64` by default.
 """
 function zonal_fourier_basis(Nλ, K, FT=Float64)
     θ = [2π * (i - 1) / Nλ for i in 1:Nλ]

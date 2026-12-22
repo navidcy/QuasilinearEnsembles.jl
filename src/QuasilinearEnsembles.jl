@@ -19,6 +19,7 @@ export EnsembleQLModel, FieldForcing, initialize_ensemble!, enforce_projection!,
 export advective_energy_transfer
 
 using DocStringExtensions
+using DocStringExtensions: TypedMethodSignatures
 
 include("projections.jl")
 include("yin_yang_projections.jl")

@@ -91,19 +91,18 @@ function streamfunction_nodes(ψ)
 end
 
 """
-$(TYPEDSIGNATURES)
+$(TypedMethodSignatures(defaults = true))
 
 White-in-time, non-divergent stochastic forcing of the horizontal velocity. The forcing is
 ``\\boldsymbol{f} = \\hat{\\boldsymbol{z}} × ∇ψ_f``. The streamfunction ``ψ_f`` is a random
 combination of the real spherical harmonics with degrees ``ℓ_f - δℓ ≤ ℓ ≤ ℓ_f + δℓ``, where
-``ℓ_f`` is `forcing_wavenumber` and ``δℓ`` is `width` (1 by default), with independent unit
-Gaussian coefficients. That makes it statistically isotropic and homogeneous on the sphere,
-and diagonal in ``(ℓ, m)``, as in the S3T formulation.
+``ℓ_f`` is `forcing_wavenumber` and ``δℓ`` is `width`, with independent unit Gaussian
+coefficients. That makes it statistically isotropic and homogeneous on the sphere, and
+diagonal in ``(ℓ, m)``, as in the S3T formulation.
 
 On grids that do not cover the sphere (for example a polar cap), pass an `envelope(λ, φ)`
-that vanishes at the boundaries. It multiplies ``ψ_f``. By default there is no envelope
-(`nothing`). The random coefficients are drawn with `rng`, by default
-`Random.default_rng()`.
+that vanishes at the boundaries. It multiplies ``ψ_f``. The random coefficients are drawn
+with `rng`.
 
 Each realisation is rescaled so that ``\\tfrac{1}{2}⟨|\\boldsymbol{f}|^2⟩`` equals
 `energy_injection_rate` exactly, where ``⟨⋅⟩`` is the area average.

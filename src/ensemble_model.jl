@@ -46,7 +46,7 @@ struct EnsembleQLModel{C, M, P, E, S, F} <: AbstractModel{Nothing, Nothing}
 end
 
 """
-$(TYPEDSIGNATURES)
+$(TypedMethodSignatures(defaults = true))
 
 Ensemble quasilinear model. It holds
 
@@ -59,9 +59,9 @@ Keyword arguments
 =================
 
 - `ensemble_size` (required): the number of eddy members.
-- `projection`: the [`AbstractProjection`](@ref) that defines the coherent flow. Default: `ZonalMean()`.
-- `momentum_advection`: the momentum advection scheme. Default: `VectorInvariant()`.
-- `stochastic_forcing`: a [`RingForcing`](@ref) or `nothing` (default). Each member receives an
+- `projection`: the [`AbstractProjection`](@ref) that defines the coherent flow.
+- `momentum_advection`: the momentum advection scheme.
+- `stochastic_forcing`: a [`RingForcing`](@ref) or `nothing`. Each member receives an
   independent realisation every time step.
 - `model_kwargs` (for example `coriolis`, `free_surface`, `closure`, `buoyancy`, `tracers`) are
   passed to every model.
@@ -281,11 +281,10 @@ function initialize_ensemble!(model::EnsembleQLModel)
 end
 
 """
-$(TYPEDSIGNATURES)
+$(TypedMethodSignatures(defaults = true))
 
-Advance the coherent flow and every member by `Δt` in lockstep. With `euler = true` (default:
-`false`) the step is a forward Euler step. `callbacks` (none by default) are passed to the
-coherent model's `update_state!`.
+Advance the coherent flow and every member by `Δt` in lockstep. With `euler = true` the step
+is a forward Euler step. `callbacks` are passed to the coherent model's `update_state!`.
 """
 function time_step!(model::EnsembleQLModel, Δt; callbacks = [], euler = false)
     model.clock.iteration == 0 && initialize_ensemble!(model)

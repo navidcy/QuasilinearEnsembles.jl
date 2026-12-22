@@ -20,6 +20,7 @@ export BalancedZonalFlow, zonal_velocity, layer_depth, deformation_radius
 export NormalMode, normal_modes, growth_rate, angular_velocity, energy_latitude
 
 using DocStringExtensions
+using DocStringExtensions: TypedMethodSignatures
 using LinearAlgebra
 
 #####
@@ -36,7 +37,7 @@ struct BalancedZonalFlow{F, T}
 end
 
 """
-$(TYPEDSIGNATURES)
+$(TypedMethodSignatures(defaults = true))
 
 A zonal flow `velocity(φ)`, with ``φ`` in degrees, and the layer depth ``h(φ)`` in gradient-wind
 balance with it,
@@ -45,9 +46,9 @@ balance with it,
 \\frac{g}{a} \\frac{\\mathrm{d}h}{\\mathrm{d}φ} = - u \\left ( 2Ω \\sin φ + \\frac{u \\tan φ}{a} \\right ) .
 ```
 
-`depth` is the area-weighted mean of ``h`` over the band `latitude`, in degrees, by default
-`(-90, 90)`. The balance is integrated on `points` equally spaced latitudes, by default 18001.
-All quantities are in SI units. Throws an `ArgumentError` if the layer vanishes anywhere.
+`depth` is the area-weighted mean of ``h`` over the band `latitude`, in degrees. The balance is
+integrated on `points` equally spaced latitudes. All quantities are in SI units. Throws an
+`ArgumentError` if the layer vanishes anywhere.
 """
 function BalancedZonalFlow(velocity; depth, radius, rotation_rate, gravitational_acceleration,
                            latitude = (-90, 90), points = 18001)
@@ -104,12 +105,12 @@ function latitude_grid((south, north), Δφ)
 end
 
 """
-$(TYPEDSIGNATURES)
+$(TypedMethodSignatures(defaults = true))
 
 The matrix whose eigenvalues are the frequencies ``σ`` of the normal modes of `flow` with zonal
 wavenumber `m`. Rows and columns are ordered as ``\\hat{u}`` (cell centres), ``\\hat{v}``
-(interior faces) and ``\\hat{η}`` (cell centres). The keyword arguments, and their defaults, are
-those of [`normal_modes`](@ref).
+(interior faces) and ``\\hat{η}`` (cell centres). The keyword arguments are those of
+[`normal_modes`](@ref).
 """
 function stability_matrix(flow::BalancedZonalFlow, m; latitude = (-90, 90), Δφ = 0.25, relaxation_rate = 0)
     first(flow.latitude) ≤ latitude[1] < latitude[2] ≤ last(flow.latitude) ||
@@ -195,17 +196,17 @@ Base.show(io::IO, mode::NormalMode) =
     print(io, "NormalMode m = $(mode.wavenumber), growth rate $(growth_rate(mode)) s⁻¹, centred at $(energy_latitude(mode))°")
 
 """
-$(TYPEDSIGNATURES)
+$(TypedMethodSignatures(defaults = true))
 
-The `count` (12 by default) fastest-growing [`NormalMode`](@ref)s of `flow` with zonal
-wavenumber `m` (at least 1), fastest first.
+The `count` fastest-growing [`NormalMode`](@ref)s of `flow` with zonal wavenumber `m` (at least
+1), fastest first.
 
-- `latitude`: the band to solve in, in degrees. Default: `(-90, 90)`. There is no flow through
+- `latitude`: the band to solve in, in degrees. There is no flow through
   an end that is not a pole, so the ends must be far from the jet of interest. The cost grows as
   the cube of the number of cells.
-- `Δφ`: the grid spacing in degrees. Default: 0.25. Modes with thin critical layers need a fine
+- `Δφ`: the grid spacing in degrees. Modes with thin critical layers need a fine
   grid: halve it to check.
-- `relaxation_rate`: rate (s⁻¹) at which ``u`` and ``v`` relax to the basic state. Default: 0.
+- `relaxation_rate`: rate (s⁻¹) at which ``u`` and ``v`` relax to the basic state.
 
 Several jets can be unstable at the same `m`; use [`energy_latitude`](@ref) to choose among them.
 Modes whose growth rate falls as `Δφ` shrinks belong to the discretised continuous spectrum
