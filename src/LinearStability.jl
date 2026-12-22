@@ -112,7 +112,8 @@ wavenumber `m`. Rows and columns are ordered as ``\\hat{u}`` (cell centres), ``\
 (interior faces) and ``\\hat{η}`` (cell centres). The keyword arguments are those of
 [`normal_modes`](@ref).
 """
-function stability_matrix(flow::BalancedZonalFlow, m; latitude = (-90, 90), Δφ = 0.25, relaxation_rate = 0)
+function stability_matrix(flow::BalancedZonalFlow, m; latitude = (-90, 90), Δφ = 0.25,
+                          relaxation_rate = 0, depth_relaxation_rate = relaxation_rate)
     first(flow.latitude) ≤ latitude[1] < latitude[2] ≤ last(flow.latitude) ||
         throw(ArgumentError("latitude = $latitude is not an increasing band within the flow's latitudes"))
     a, Ω, g = flow.radius, flow.rotation_rate, flow.gravitational_acceleration
@@ -149,8 +150,8 @@ function stability_matrix(flow::BalancedZonalFlow, m; latitude = (-90, 90), Δφ
         end
     end
 
-    iszero(relaxation_rate) && return A
-    return A - im * relaxation_rate * Diagonal([ones(2N - 1); zeros(N)])
+    iszero(relaxation_rate) && iszero(depth_relaxation_rate) && return A
+    return A - im * Diagonal([fill(relaxation_rate, 2N - 1); fill(depth_relaxation_rate, N)])
 end
 
 """
@@ -207,17 +208,21 @@ The `count` fastest-growing [`NormalMode`](@ref)s of `flow` with zonal wavenumbe
 - `Δφ`: the grid spacing in degrees. Modes with thin critical layers need a fine
   grid: halve it to check.
 - `relaxation_rate`: rate (s⁻¹) at which ``u`` and ``v`` relax to the basic state.
+- `depth_relaxation_rate`: rate (s⁻¹) at which the layer depth relaxes to the basic state. When it
+  equals `relaxation_rate`, relaxation lowers every growth rate by exactly that rate. Use `0` to
+  relax the velocities only.
 
 Several jets can be unstable at the same `m`; use [`energy_latitude`](@ref) to choose among them.
 Modes whose growth rate falls as `Δφ` shrinks belong to the discretised continuous spectrum
 and are not instabilities of the flow.
 """
-function normal_modes(flow::BalancedZonalFlow, m::Integer; latitude = (-90, 90), Δφ = 0.25, relaxation_rate = 0, count = 12)
+function normal_modes(flow::BalancedZonalFlow, m::Integer; latitude = (-90, 90), Δφ = 0.25, relaxation_rate = 0,
+                      depth_relaxation_rate = relaxation_rate, count = 12)
     m ≥ 1 || throw(ArgumentError("the zonal wavenumber must be at least 1; got $m"))
     _, φᶜ = latitude_grid(latitude, Δφ)
     N = length(φᶜ)
     h = layer_depth.(Ref(flow), φᶜ)
-    σ, X = eigen!(stability_matrix(flow, m; latitude, Δφ, relaxation_rate))
+    σ, X = eigen!(stability_matrix(flow, m; latitude, Δφ, relaxation_rate, depth_relaxation_rate))
     fastest = partialsortperm(imag.(σ), 1:min(count, length(σ)), rev = true)
 
     return map(fastest) do n

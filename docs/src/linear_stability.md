@@ -4,23 +4,95 @@ The submodule `QuasilinearEnsembles.LinearStability` finds the normal modes of a
 
 ## Equations
 
-The basic state is a zonal wind ``u(φ)`` and a layer depth ``h(φ)`` in gradient-wind balance. Perturbations are
+### Shallow water on the sphere
+
+We consider one layer of fluid with constant density over a flat bottom, on a sphere of radius ``a`` that rotates at rate ``Ω``. With ``λ`` the longitude, ``φ`` the latitude, ``(u, v)`` the eastward and northward velocities, ``h`` the layer depth and ``f = 2Ω \sin φ``, the equations of motion are
 
 ```math
-(u', v', η') = \mathrm{Re} \left [ (\hat u, i \hat v, \hat η)(φ) \, e^{i (m λ - σ t)} \right ] ,
+\begin{aligned}
+\frac{∂u}{∂t} + \frac{u}{a \cos φ} \frac{∂u}{∂λ} + \frac{v}{a} \frac{∂u}{∂φ} - \left ( f + \frac{u \tan φ}{a} \right ) v
+    & = - \frac{g}{a \cos φ} \frac{∂h}{∂λ} - r (u - \bar u) , \\
+\frac{∂v}{∂t} + \frac{u}{a \cos φ} \frac{∂v}{∂λ} + \frac{v}{a} \frac{∂v}{∂φ} + \left ( f + \frac{u \tan φ}{a} \right ) u
+    & = - \frac{g}{a} \frac{∂h}{∂φ} - r v , \\
+\frac{∂h}{∂t} + \frac{1}{a \cos φ} \left [ \frac{∂(h u)}{∂λ} + \frac{∂(h v \cos φ)}{∂φ} \right ] & = - r_h (h - \bar h) .
+\end{aligned}
 ```
 
-and with ``ω = u / (a \cos φ)``, ``F = 2Ω \sin φ + 2 u \tan φ / a`` and the absolute vorticity ``Q = 2Ω \sin φ - (a \cos φ)^{-1} \, \mathrm{d}(u \cos φ) / \mathrm{d}φ``,
+The last term of each equation relaxes the flow to the basic state, a zonal wind ``\bar u(φ)`` and a layer depth ``\bar h(φ)`` that we define next. The winds relax at the rate ``r`` and the depth at the rate ``r_h``. Relaxation is optional: ``r = 0`` by default, and ``r_h = r`` unless it is set separately.
+
+### Basic state
+
+The basic state is a steady zonal flow that depends on latitude only,
+
+```math
+u = \bar u(φ) , \qquad v = 0 , \qquad h = \bar h(φ) .
+```
+
+This satisfies the zonal momentum and mass equations for any ``\bar u`` and ``\bar h``. The meridional momentum equation requires gradient-wind balance between the two,
+
+```math
+\frac{g}{a} \frac{\mathrm{d} \bar h}{\mathrm{d} φ} = - \left ( f + \frac{\bar u \tan φ}{a} \right ) \bar u .
+```
+
+So we choose the wind ``\bar u(φ)`` and the mean depth ``H``, and the balance gives the depth,
+
+```math
+\bar h(φ) = H + \bar η(φ) ,
+```
+
+where ``\bar η`` is the integral of the balance equation with zero area-weighted mean. [`BalancedZonalFlow`](@ref QuasilinearEnsembles.LinearStability.BalancedZonalFlow) does this for a given function ``\bar u(φ)`` and `depth` ``H``.
+
+### Linearised equations
+
+Next, we add a small perturbation to the basic state,
+
+```math
+u = \bar u(φ) + u'(λ, φ, t) , \qquad v = v'(λ, φ, t) , \qquad h = \bar h(φ) + η'(λ, φ, t) ,
+```
+
+and drop products of primed quantities. That leaves
+
+```math
+\begin{aligned}
+\left ( \frac{∂}{∂t} + ω \frac{∂}{∂λ} \right ) u' - Q v' & = - \frac{g}{a \cos φ} \frac{∂η'}{∂λ} - r u' , \\
+\left ( \frac{∂}{∂t} + ω \frac{∂}{∂λ} \right ) v' + F u' & = - \frac{g}{a} \frac{∂η'}{∂φ} - r v' , \\
+\left ( \frac{∂}{∂t} + ω \frac{∂}{∂λ} \right ) η' + \frac{1}{a \cos φ} \left [ \bar h \frac{∂u'}{∂λ} + \frac{∂(\bar h v' \cos φ)}{∂φ} \right ] & = - r_h η' .
+\end{aligned}
+```
+
+The basic state enters through ``\bar h`` and three other functions of latitude:
+
+```math
+ω = \frac{\bar u}{a \cos φ} , \qquad
+Q = f - \frac{1}{a \cos φ} \frac{\mathrm{d} (\bar u \cos φ)}{\mathrm{d} φ} , \qquad
+F = f + \frac{2 \bar u \tan φ}{a} .
+```
+
+Here ``ω`` is the angular velocity of the zonal wind relative to the planet and ``Q`` is the absolute vorticity. ``F`` is the Coriolis parameter plus the curvature term, which is doubled because it is quadratic in ``u``.
+
+### Eigenvalue problem
+
+The coefficients do not depend on ``λ`` or ``t``, so each zonal wavenumber ``m`` evolves on its own and we look for normal modes
+
+```math
+(u', v', η') = \mathrm{Re} \left [ (\hat u, i \hat v, \hat η)(φ) \, e^{i (m λ - σ t)} \right ] .
+```
+
+The factor ``i`` in front of ``\hat v`` makes the problem real when there is no relaxation. Inserting the modes gives an eigenvalue problem in latitude for the frequency ``σ``,
 
 ```math
 \begin{aligned}
 σ \hat u & = m ω \hat u - Q \hat v + \frac{m g}{a \cos φ} \hat η - i r \hat u , \\
 σ \hat v & = m ω \hat v - F \hat u - \frac{g}{a} \frac{\mathrm{d} \hat η}{\mathrm{d} φ} - i r \hat v , \\
-σ \hat η & = m ω \hat η + \frac{1}{a \cos φ} \left [ m h \hat u + \frac{\mathrm{d} (h \hat v \cos φ)}{\mathrm{d} φ} \right ] .
+σ \hat η & = m ω \hat η + \frac{1}{a \cos φ} \left [ m \bar h \hat u + \frac{\mathrm{d} (\bar h \hat v \cos φ)}{\mathrm{d} φ} \right ] - i r_h \hat η .
 \end{aligned}
 ```
 
-The growth rate is ``\mathrm{Im} \, σ``, and ``r`` is the rate at which the velocities relax to the basic state. Latitude is staggered, with ``\hat v`` at the cell faces, and each ``m`` is a dense eigenvalue problem.
+A mode grows if ``\mathrm{Im} \, σ > 0``, at the growth rate ``\mathrm{Im} \, σ``. Its pattern rotates eastward at the angular velocity ``\mathrm{Re} \, σ / m``.
+
+If ``r_h = r``, relaxation shifts every frequency from ``σ`` to ``σ - i r``. Every growth rate drops by exactly ``r``, while the structure and rotation of the modes, and the fastest-growing ``m``, stay the same. In [`normal_modes`](@ref QuasilinearEnsembles.LinearStability.normal_modes), ``r`` is `relaxation_rate` and ``r_h`` is `depth_relaxation_rate`.
+
+There is no flow through the ends of the latitude band. Latitude is staggered, with ``\hat u`` and ``\hat η`` at the cell centres and ``\hat v`` at the cell faces. For each ``m`` this is a dense eigenvalue problem, which [`normal_modes`](@ref QuasilinearEnsembles.LinearStability.normal_modes) solves.
 
 ## Example: which wavenumber grows on a polar jet?
 
@@ -135,7 +207,8 @@ end
 
 - Rossby–Haurwitz waves on solid-body rotation have the exact frequencies in a deep layer.
 - Growth rates in a deep layer match those of the barotropic vorticity equation, solved separately in terms of the streamfunction.
-- Relaxation damps a nondivergent mode at exactly the relaxation rate.
+- Relaxing the winds and the depth at the same rate lowers every growth rate by exactly that rate.
+- Relaxing only the winds damps a nondivergent mode at the relaxation rate.
 - With the jet and polar vortex fitted by [Rostami2017](@citet), the fastest-growing mode has ``m = 6``, as they find.
 
 ## Reference

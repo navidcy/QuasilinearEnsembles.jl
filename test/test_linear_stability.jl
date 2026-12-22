@@ -50,10 +50,26 @@ end
             @test growth_rate(fastest(flow, m; latitude = (55, 90))) ≈ expected rtol = 0.03
         end
 
-        # Relaxation of u and v damps a nondivergent mode at exactly the relaxation rate.
+        # Relaxing only u and v damps a nondivergent mode at the relaxation rate.
         r = 1 / 10days
-        free, damped = (fastest(flow, 6; latitude = (55, 90), relaxation_rate) for relaxation_rate in (0, r))
+        free, damped = (fastest(flow, 6; latitude = (55, 90), relaxation_rate, depth_relaxation_rate = 0) for relaxation_rate in (0, r))
         @test growth_rate(damped) ≈ growth_rate(free) - r rtol = 1e-3
+    end
+
+    @testset "Relaxation of the winds and the depth" begin
+        flow = BalancedZonalFlow(jet; depth = 100e3, saturn...)
+        r = 1 / 10days
+        grid = (latitude = (55, 90), Δφ = 0.5)
+
+        # With equal rates every frequency shifts by -i r, whatever the depth, and no mode changes.
+        free = stability_matrix(flow, 6; grid...)
+        @test stability_matrix(flow, 6; grid..., relaxation_rate = r) ≈ free - im * r * I
+
+        undamped, damped, winds_only = (fastest(flow, 6; grid..., kw...)
+                                        for kw in ((;), (; relaxation_rate = r), (; relaxation_rate = r, depth_relaxation_rate = 0)))
+        @test growth_rate(damped) ≈ growth_rate(undamped) - r rtol = 1e-6
+        @test angular_velocity(damped) ≈ angular_velocity(undamped) rtol = 1e-6
+        @test growth_rate(damped) < growth_rate(winds_only) < growth_rate(undamped)
     end
 
     @testset "Mirror symmetry and mode diagnostics" begin
