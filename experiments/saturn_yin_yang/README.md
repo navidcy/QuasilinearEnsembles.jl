@@ -26,7 +26,9 @@ without any wavenumber being imposed.
   scale (`SATURN_RELAX_DAYS`; `Inf` turns it off). That keeps the jets from being eroded by
   their instabilities, which grow in days. The relaxation acts on the full velocity, so it
   also damps the waves at that weak rate. Wavenumbers are selected spontaneously, from the
-  random initial perturbation.
+  random initial perturbation. The free surface η (the layer thickness) is relaxed toward the
+  η̄ in balance with those jets, by default on the same time scale (`SATURN_RELAX_H_DAYS`), so
+  that the target is a balanced pair.
 
 **Wind profile (`SATURN_PROFILE`).**
 
@@ -98,7 +100,8 @@ The other environment variables are listed at the top of `saturn.jl`:
 - `SATURN_OUTPUT_DAYS`
 - `SATURN_SEED`
 - `SATURN_FREE_SURFACE`: `split` or `explicit`
-- `SATURN_RELAX_DAYS`: relaxation time scale toward the initial jets (`Inf`: none)
+- `SATURN_RELAX_DAYS`: relaxation time scale of u, v toward the initial jets (`Inf`: none)
+- `SATURN_RELAX_H_DAYS`: relaxation time scale of η toward its balanced η̄ (default: `SATURN_RELAX_DAYS`; `Inf`: none)
 - `SATURN_OUTPUT`
 
 The output is ζ, η, u and v, remapped every output interval onto a global latitude-longitude
