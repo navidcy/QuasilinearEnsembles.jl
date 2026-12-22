@@ -7,6 +7,7 @@
 # Submit from the repository root, passing any of the variables listed in saturn_two_layer.jl:
 #
 #   qsub -v SATURN_SERIES=3,SATURN_RELAX_DAYS=30 experiments/saturn_two_layer/saturn_two_layer.pbs
+#   qsub -l walltime=12:00:00 -v SATURN_WINDS=cassini,SATURN_RELAX_DAYS=30 experiments/saturn_two_layer/saturn_two_layer.pbs
 #
 #PBS -P fy29
 #PBS -q gpuvolta
@@ -36,5 +37,9 @@ export SATURN_OUTPUT="$OUT/${SATURN_NAME:-saturn_two_layer_${PBS_JOBID%%.*}}"
 ENV_DIR=experiments/saturn_two_layer
 
 $JULIA --project=$ENV_DIR $ENV_DIR/saturn_two_layer.jl
-$JULIA --project=$ENV_DIR $ENV_DIR/analyze.jl "$SATURN_OUTPUT.jld2"
-$JULIA --project=$ENV_DIR $ENV_DIR/animate.jl "$SATURN_OUTPUT.jld2"
+if [ "${SATURN_WINDS:-mj15}" = cassini ]; then
+    $JULIA --project=$ENV_DIR $ENV_DIR/analyze_global.jl "$SATURN_OUTPUT.jld2"
+else
+    $JULIA --project=$ENV_DIR $ENV_DIR/analyze.jl "$SATURN_OUTPUT.jld2"
+    $JULIA --project=$ENV_DIR $ENV_DIR/animate.jl "$SATURN_OUTPUT.jld2"
+fi

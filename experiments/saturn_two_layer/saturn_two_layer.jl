@@ -6,6 +6,10 @@
 # Morales-Juberías et al. (2015, ApJL 806, L18; "MJ15") found with 20 layers.
 # See README.md for the reasoning, the parameters and the results.
 #
+# With `SATURN_WINDS=cassini` it instead covers the whole sphere, with Saturn's observed winds,
+# both polar vortices included, over a deep wind that is a fraction of them. The question is then
+# whether the hexagon (75.5°N planetocentric) and the decagon (55.2°S) persist together.
+#
 # ```
 # julia -t 4 --project=experiments/saturn_two_layer experiments/saturn_two_layer/saturn_two_layer.jl
 # ```
@@ -13,18 +17,20 @@
 # | variable              | default   | meaning                                                     |
 # |-----------------------|-----------|-------------------------------------------------------------|
 # | `SATURN_ARCH`         | `CPU`     | `GPU` or `CPU`                                               |
-# | `SATURN_GRID`         | `channel` | `channel` (67.3°–87.3°N, as MJ15) or `yinyang` (whole sphere) |
+# | `SATURN_WINDS`        | `mj15`    | `mj15` (one jet) or `cassini` (the observed winds, on `yinyang`) |
+# | `SATURN_DEEP_FRACTION` | `1`      | for `cassini`: deep wind over cloud-level wind; `0` is a deep layer at rest |
+# | `SATURN_GRID`         | `channel` | `channel` (67.3°–87.3°N, as MJ15) or `yinyang` (whole sphere; always for `cassini`) |
 # | `SATURN_NLAMBDA`, `SATURN_NPHI` | `256`, `64` | channel cells in longitude and latitude (0.31°)  |
 # | `SATURN_NPHI`         | `360`     | for `yinyang`: cells per panel in latitude (0.25°)           |
 # | `SATURN_SERIES`       | `3`       | MJ15's jet: `1` deep, `2` zero deep wind, `3` westward deep wind |
 # | `SATURN_JET_SPEED`    | by series | U₀ (m s⁻¹)                                                   |
 # | `SATURN_JET_CURVATURE`| by series | b (10⁻¹¹ m⁻¹ s⁻¹)                                            |
-# | `SATURN_LD_KM`        | `1100`    | deformation radius of the upper layer at the jet (km)        |
+# | `SATURN_LD_KM`        | `1100`; `1600` for `cassini` | deformation radius of the upper layer at the (hexagon) jet (km) |
 # | `SATURN_THICKNESS_RATIO` | `0.01` | h₁/h₂, upper over lower layer thickness                      |
 # | `SATURN_DEEP_DAYS`    | `1`       | relaxation time of the lower layer to its wind (`Inf`: free) |
 # | `SATURN_RELAX_DAYS`   | `Inf`     | relaxation time of the upper layer to its jet                |
 # | `SATURN_RELAX`        | `mean`    | relax the zonal `mean` (channel only) or the `full` velocity |
-# | `SATURN_NOISE`        | `0.01`    | perturbation, as a fraction of the jet's pressure drop       |
+# | `SATURN_NOISE`        | `0.01`; `0.001` for `cassini` | perturbation, as a fraction of the jet's pressure drop       |
 # | `SATURN_SEED`         | `1234`    | seed of the perturbation's phases                            |
 # | `SATURN_STOP_DAYS`    | `500`     | run length (days)                                            |
 # | `SATURN_OUTPUT_DAYS`  | `2`       | output interval (days)                                       |
@@ -44,9 +50,14 @@ getenv(name, default) = get(ENV, name, string(default))
 getfloat(name, default) = parse(Float64, getenv(name, default))
 
 use_gpu    = getenv("SATURN_ARCH", "CPU") == "GPU"
-grid_kind  = getenv("SATURN_GRID", "channel")
+winds      = getenv("SATURN_WINDS", "mj15")
+winds in ("mj15", "cassini") || error("SATURN_WINDS must be \"mj15\" or \"cassini\"; got \"$winds\".")
+cassini    = winds == "cassini"
+deep_fraction = getfloat("SATURN_DEEP_FRACTION", 1)
+grid_kind  = getenv("SATURN_GRID", cassini ? "yinyang" : "channel")
 grid_kind in ("channel", "yinyang") || error("SATURN_GRID must be \"channel\" or \"yinyang\"; got \"$grid_kind\".")
 channel    = grid_kind == "channel"
+cassini && channel && error("SATURN_WINDS=cassini needs SATURN_GRID=yinyang.")
 Nλ         = parse(Int, getenv("SATURN_NLAMBDA", 256))
 Nφ         = parse(Int, getenv("SATURN_NPHI", channel ? 64 : 360))
 series     = parse(Int, getenv("SATURN_SERIES", 3))
@@ -56,7 +67,7 @@ deep_days  = getfloat("SATURN_DEEP_DAYS", 1)
 relax_days = getfloat("SATURN_RELAX_DAYS", Inf)
 relax_kind = getenv("SATURN_RELAX", channel ? "mean" : "full")
 relax_kind == "full" || (relax_kind == "mean" && channel) || error("SATURN_RELAX must be \"full\", or \"mean\" on the channel; got \"$relax_kind\".")
-noise      = getfloat("SATURN_NOISE", 0.01)
+noise      = getfloat("SATURN_NOISE", cassini ? 0.001 : 0.01)
 seed       = parse(Int, getenv("SATURN_SEED", 1234))
 stop_days  = getfloat("SATURN_STOP_DAYS", 500)
 out_days   = getfloat("SATURN_OUTPUT_DAYS", 2)
@@ -71,13 +82,16 @@ arch = use_gpu ? GPU() : CPU()
 # the polar radius of curvature a²/b = 66,813 km on which planetographic latitude is the
 # ordinary latitude. With that radius the circle at 78.3° is 85,100 km around, against
 # 84,700 km on the spheroid, and f = 2Ω sin φ is exact.
+#
+# For the observed winds over the whole planet we use the sphere of the one-layer experiment
+# instead, so that the two compare directly: the mean radius, 58,232 km, and planetocentric latitudes.
 
 const equatorial_radius = 60268kilometers
 const polar_radius      = 54364kilometers
-const radius = equatorial_radius^2 / polar_radius
+const radius = cassini ? 58232kilometers : equatorial_radius^2 / polar_radius
 const Ω = 2π / (10hours + 39minutes + 22.4seconds)
 const g = 10.44
-const φ_jet = 78.3
+const φ_jet = cassini ? 75.5 : 78.3
 
 # ## The winds
 #
@@ -102,10 +116,32 @@ function lower_wind(φ)
     return us[n] + (us[n+1] - us[n]) * (φ - φs[n]) / (φs[n+1] - φs[n])
 end
 
+# The observed winds are the cloud-level profile of García-Melendo et al. (2011, Icarus 215, 62–74)
+# from Cassini images, archived by NASA's PDS (https://doi.org/10.17189/1518962; `data/contzonal.csv`:
+# planetocentric latitude, planetographic latitude, u, σ_u, number of points), smoothed over 0.5°.
+# North of 82.9°N, where it has no data, it is blended into the mirrored southern profile, whose polar
+# vortex is about as strong as the northern one. The wind is tapered to zero within 1° of the poles.
+
+const observed = let rows = [parse.(Float64, split(line, ',')) for line in eachline(joinpath(@__DIR__, "data", "contzonal.csv"))]
+    (φ = getindex.(rows, 1), u = getindex.(rows, 3))
+end
+
+function smoothed_wind(φ; width = 0.5)
+    w = @. exp(-((observed.φ - φ) / width)^2 / 2)
+    return sum(w .* observed.u) / sum(w)
+end
+
+function cassini_wind(φ)
+    φ_last = maximum(observed.φ)
+    w = smoothstep((φ - (φ_last - 1.4)) / 1.4)
+    u = (1 - w) * smoothed_wind(min(φ, φ_last)) + w * smoothed_wind(-φ)
+    return u * smoothstep(90 - abs(φ))
+end
+
 const φ₁, φ₂ = channel ? (67.3, 87.3) : (-90.0, 90.0)
 const table_φ = range(φ₁, φ₂, length = 18001)
-const upper_table = upper_wind.(table_φ)
-const lower_table = lower_wind.(table_φ)
+const upper_table = cassini ? cassini_wind.(table_φ) : upper_wind.(table_φ)
+const lower_table = cassini ? deep_fraction .* upper_table : lower_wind.(table_φ)
 
 @inline function interpolate_table(φ, table, φ₁, Δφ)
     x = (φ - φ₁) / Δφ + 1
@@ -126,14 +162,16 @@ tabulated(φ, table) = interpolate_table(φ, table, first(table_φ), step(table_
 #     L_d² = Δb d² / (2 h₂ f²),    Δb = b₁ - b₂,
 #
 # which sets Δb. The lower layer feels the upper one h₁/h₂ times as strongly as the reverse. The
-# value of h₁ itself matters only for the free surface: h₁ = 200 km puts its deformation radius
-# √(gh₁)/f ≈ 4,500 km well beyond L_d.
+# value of h₁ itself matters only for the free surface, whose deformation radius √(gh₁)/f must be far
+# beyond L_d. It has no other physical meaning, so we take a very deep h₁ = 2,000 km, which gives
+# 14,000 km. This is also needed for a stable run: the split-explicit scheme amplifies short internal waves
+# when (f L_d)² is more than a few percent of gh₁. With h₁ = 200 km, grid-scale noise grew within days.
 
-const h₁ = 200kilometers
+const h₁ = 2000kilometers
 const h₂ = h₁ / δ
 const d  = (h₁ + h₂) / 2
 H  = h₁ + h₂
-L_d = getfloat("SATURN_LD_KM", 1100) * kilometers
+L_d = getfloat("SATURN_LD_KM", cassini ? 1600 : 1100) * kilometers
 f₀ = 2Ω * sind(φ_jet)
 const Δb = 2h₂ * (f₀ * L_d / d)^2
 
@@ -158,15 +196,18 @@ const p₁_table = balanced_pressure(upper_table)
 const p₂_table = balanced_pressure(lower_table)
 
 # The perturbation is a buoyancy anomaly in both levels: zonal wavenumbers 1–32 with equal
-# amplitudes and random phases, centred on the jet with a FWHM of 5°.
+# amplitudes and random phases, centred on the jet with a FWHM of 5°. With the observed winds it
+# covers both hemispheres, with different phases, and vanishes at the poles.
 
 const m_max = 32
-const phases = 2π .* rand(Xoshiro(seed), m_max)
+const phases = 2π .* rand(Xoshiro(seed), m_max, 2)
 const p_drop = f₀ * U₀ * sqrt(2π * U₀ / b₀) # ∫ f u dy across the jet
 
 function perturbation(λ, φ)
-    waves = sum(cos(m * deg2rad(λ) + phases[m]) for m in 1:m_max)
-    return noise * p_drop / d * sqrt(2 / m_max) * waves * exp(-4log(2) * ((φ - φ_jet) / 5)^2)
+    hemisphere = φ > 0 ? 1 : 2
+    waves = sum(cos(m * deg2rad(λ) + phases[m, hemisphere]) for m in 1:m_max)
+    envelope = cassini ? smoothstep((90 - abs(φ)) / 5) * smoothstep(abs(φ) / 5) : exp(-4log(2) * ((φ - φ_jet) / 5)^2)
+    return noise * p_drop / d * sqrt(2 / m_max) * waves * envelope
 end
 
 mean_b(φ) = (tabulated(φ, p₁_table) - tabulated(φ, p₂_table)) / d # (b₁ + b₂) / 2
@@ -178,17 +219,17 @@ initial_u(λ, φ, z) = tabulated(φ, z < -h₁ ? lower_table : upper_table)
 
 # The static stability varies with latitude, like the thickness of a layer, and must stay positive.
 
-let stability = [initial_b(0, φ, 0) - initial_b(0, φ, -H) for φ in table_φ] ./ Δb
-    @info @sprintf("static stability between %.2f and %.2f of its value at the jet", extrema(stability)...)
-    minimum(stability) > 0.1 || error("the stratification vanishes; use a larger SATURN_LD_KM or a weaker shear")
+const stability_range = extrema(initial_b(0, φ, 0) - initial_b(0, φ, -H) for φ in table_φ) ./ Δb
+
+let (least, greatest) = stability_range
+    @info @sprintf("static stability between %.2f and %.2f of its value at the jet", least, greatest)
+    least > 0.1 || error("the stratification vanishes; use a larger SATURN_LD_KM or a weaker shear")
 end
 
 # ## Grid and time step
 #
 # The time step resolves the wind plus the internal gravity waves, at most as fast
-# as f₀ L_d; the external gravity waves are substepped.
-# Twice this step runs without blowing up, but grid-scale noise then grows within days, most of all
-# with a thick lower layer, and sets off a meander that is not there with the shorter step.
+# as f₀ L_d (faster where the stratification is stronger); the external gravity waves are substepped.
 
 if channel
     grid = LatitudeLongitudeGrid(arch; size = (Nλ, Nφ, 2), halo = (5, 5, 5), radius,
@@ -200,8 +241,9 @@ else
     Δx_min = radius * deg2rad(90 / Nφ) * cosd(47)
     fastest_wind = maximum(abs, upper_table) + 20
 end
+wave_factor = cassini ? sqrt(stability_range[2]) : 1
 
-Δt = getfloat("SATURN_DT", 0.35 * Δx_min / (f₀ * L_d + fastest_wind))
+Δt = getfloat("SATURN_DT", 0.5 * Δx_min / (f₀ * L_d * wave_factor + fastest_wind))
 substeps = max(5, ceil(Int, 2Δt * sqrt(g * H) / (0.7 * Δx_min)))
 free_surface = channel ? SplitExplicitFreeSurface(grid; substeps, gravitational_acceleration = g) :
                          SplitExplicitFreeSurface(; substeps, gravitational_acceleration = g, extend_halos = false)
@@ -269,6 +311,7 @@ model = HydrostaticFreeSurfaceModel(grid; free_surface, forcing, momentum_advect
 set!(model, u = initial_u, b = initial_b, η = initial_η)
 
 simulation = Simulation(model; Δt, stop_time = stop_days * days)
+cassini && add_conservation_fixer!(simulation)
 
 if relax_kind == "mean"
     zonal_mean = Field(Average(model.velocities.u, dims = 1))
@@ -281,14 +324,22 @@ if relax_kind == "mean"
     add_callback!(simulation, update_zonal_mean!, IterationInterval(1))
 end
 
+# The stratification b₁ - b₂ must stay positive. Where it does not, the layers overturn at the grid
+# scale and the run can no longer be trusted, so its minimum is logged (relative to Δb).
+
+@inline stratificationᶜᶜᶜ(i, j, k, grid, b) = @inbounds b[i, j, 2] - b[i, j, 1]
+
+stratification = Field(KernelFunctionOperation{Center, Center, Center}(stratificationᶜᶜᶜ, grid, model.tracers.b))
+least_stability() = (compute!(stratification); minimum(stratification) / Δb)
+
 wall_clock = Ref(time_ns())
 
 function progress(sim)
     u, v, w = sim.model.velocities
     elapsed = 1e-9 * (time_ns() - wall_clock[])
     wall_clock[] = time_ns()
-    @info @sprintf("t = %.0f days, max|u| = %.1f m/s, max|v| = %.1f m/s, wall %s",
-                   time(sim) / days, maximum(abs, u), maximum(abs, v), prettytime(elapsed))
+    @info @sprintf("t = %.0f days, max|u| = %.1f m/s, max|v| = %.1f m/s, least static stability %.2f, wall %s",
+                   time(sim) / days, maximum(abs, u), maximum(abs, v), least_stability(), prettytime(elapsed))
     isfinite(maximum(abs, u)) || error("the run blew up")
     return nothing
 end
@@ -317,8 +368,11 @@ simulation.output_writers[:fields] = JLD2Writer(model, outputs; filename = prefi
                                                 array_type = Array{Float32},
                                                 overwrite_files = true)
 
-@info @sprintf("MJ15 series %d on %s: U₀ = %.0f m/s, σ = %.0f km, L_d = %.0f km, h₁/h₂ = %.2g, deep wind %s, upper %s relaxation %s, Δt = %.0f s, %d substeps",
-               series, summary(grid), U₀, sqrt(U₀ / b₀) / 1e3, L_d / 1e3, δ,
+case = cassini ? @sprintf("Cassini winds over %.2g times those winds", deep_fraction) :
+                 @sprintf("MJ15 series %d (U₀ = %.0f m/s, σ = %.0f km)", series, U₀, sqrt(U₀ / b₀) / 1e3)
+
+@info @sprintf("%s on %s: L_d = %.0f km, h₁/h₂ = %.2g, deep wind %s, upper %s relaxation %s, Δt = %.0f s, %d substeps",
+               case, summary(grid), L_d / 1e3, δ,
                isfinite(deep_days) ? "held over $deep_days days" : "free", relax_kind,
                isfinite(relax_days) ? "over $relax_days days" : "off", Δt, substeps)
 
