@@ -1,5 +1,5 @@
 #!/bin/bash
-# One two-layer run on one V100 on Gadi, then its figure. Instantiate the environment first (on
+# One two-layer run on one V100 on Gadi, then its figure and movie. Instantiate the environment first (on
 # copyq or a login node with network):
 #
 #   julia --project=experiments/saturn_two_layer -e 'using Pkg; Pkg.instantiate()'
@@ -37,3 +37,4 @@ ENV_DIR=experiments/saturn_two_layer
 
 $JULIA --project=$ENV_DIR $ENV_DIR/saturn_two_layer.jl
 $JULIA --project=$ENV_DIR $ENV_DIR/analyze.jl "$SATURN_OUTPUT.jld2"
+$JULIA --project=$ENV_DIR $ENV_DIR/animate.jl "$SATURN_OUTPUT.jld2"

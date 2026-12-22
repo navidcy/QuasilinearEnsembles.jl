@@ -85,7 +85,9 @@ With twice the time step, where grid-scale noise affects the outcome:
 julia --project=experiments/saturn_two_layer -e 'using Pkg; Pkg.instantiate()'
 SATURN_SERIES=3 SATURN_RELAX_DAYS=30 julia -t 4 --project=experiments/saturn_two_layer experiments/saturn_two_layer/saturn_two_layer.jl
 julia --project=experiments/saturn_two_layer experiments/saturn_two_layer/analyze.jl saturn_two_layer.jld2
+julia --project=experiments/saturn_two_layer experiments/saturn_two_layer/animate.jl saturn_two_layer.jld2
 ```
 
-All the options are listed at the top of `saturn_two_layer.jl`. `saturn_two_layer.pbs` does the
-same on one V100 on Gadi. The GPU path has not been run yet.
+All the options are listed at the top of `saturn_two_layer.jl`. `analyze.jl` makes one
+figure per run and `animate.jl` a movie of the upper layer's potential vorticity. `saturn_two_layer.pbs` does all
+three on one V100 on Gadi. The GPU path has not been run yet.
