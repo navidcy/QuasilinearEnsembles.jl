@@ -14,11 +14,11 @@ We consider one layer of fluid with constant density over a flat bottom, on a sp
     & = - \frac{g}{a \cos φ} \frac{∂h}{∂λ} - r (u - \bar u) , \\
 \frac{∂v}{∂t} + \frac{u}{a \cos φ} \frac{∂v}{∂λ} + \frac{v}{a} \frac{∂v}{∂φ} + \left ( f + \frac{u \tan φ}{a} \right ) u
     & = - \frac{g}{a} \frac{∂h}{∂φ} - r v , \\
-\frac{∂h}{∂t} + \frac{1}{a \cos φ} \left [ \frac{∂(h u)}{∂λ} + \frac{∂(h v \cos φ)}{∂φ} \right ] & = 0 .
+\frac{∂h}{∂t} + \frac{1}{a \cos φ} \left [ \frac{∂(h u)}{∂λ} + \frac{∂(h v \cos φ)}{∂φ} \right ] & = - r_h (h - \bar h) .
 \end{aligned}
 ```
 
-The terms with ``r`` relax the velocities to the zonal wind ``\bar u(φ)`` of the basic state. They are optional, and ``r = 0`` by default.
+The last term of each equation relaxes the flow to the basic state, a zonal wind ``\bar u(φ)`` and a layer depth ``\bar h(φ)`` that we define next. The winds relax at the rate ``r`` and the depth at the rate ``r_h``. Relaxation is optional: ``r = 0`` by default, and ``r_h = r`` unless it is set separately.
 
 ### Basic state
 
@@ -56,7 +56,7 @@ and drop products of primed quantities. That leaves
 \begin{aligned}
 \left ( \frac{∂}{∂t} + ω \frac{∂}{∂λ} \right ) u' - Q v' & = - \frac{g}{a \cos φ} \frac{∂η'}{∂λ} - r u' , \\
 \left ( \frac{∂}{∂t} + ω \frac{∂}{∂λ} \right ) v' + F u' & = - \frac{g}{a} \frac{∂η'}{∂φ} - r v' , \\
-\left ( \frac{∂}{∂t} + ω \frac{∂}{∂λ} \right ) η' + \frac{1}{a \cos φ} \left [ \bar h \frac{∂u'}{∂λ} + \frac{∂(\bar h v' \cos φ)}{∂φ} \right ] & = 0 .
+\left ( \frac{∂}{∂t} + ω \frac{∂}{∂λ} \right ) η' + \frac{1}{a \cos φ} \left [ \bar h \frac{∂u'}{∂λ} + \frac{∂(\bar h v' \cos φ)}{∂φ} \right ] & = - r_h η' .
 \end{aligned}
 ```
 
@@ -78,17 +78,19 @@ The coefficients do not depend on ``λ`` or ``t``, so each zonal wavenumber ``m`
 (u', v', η') = \mathrm{Re} \left [ (\hat u, i \hat v, \hat η)(φ) \, e^{i (m λ - σ t)} \right ] .
 ```
 
-The factor ``i`` in front of ``\hat v`` makes the problem real when ``r = 0``. Inserting the modes gives an eigenvalue problem in latitude for the frequency ``σ``,
+The factor ``i`` in front of ``\hat v`` makes the problem real when there is no relaxation. Inserting the modes gives an eigenvalue problem in latitude for the frequency ``σ``,
 
 ```math
 \begin{aligned}
 σ \hat u & = m ω \hat u - Q \hat v + \frac{m g}{a \cos φ} \hat η - i r \hat u , \\
 σ \hat v & = m ω \hat v - F \hat u - \frac{g}{a} \frac{\mathrm{d} \hat η}{\mathrm{d} φ} - i r \hat v , \\
-σ \hat η & = m ω \hat η + \frac{1}{a \cos φ} \left [ m \bar h \hat u + \frac{\mathrm{d} (\bar h \hat v \cos φ)}{\mathrm{d} φ} \right ] .
+σ \hat η & = m ω \hat η + \frac{1}{a \cos φ} \left [ m \bar h \hat u + \frac{\mathrm{d} (\bar h \hat v \cos φ)}{\mathrm{d} φ} \right ] - i r_h \hat η .
 \end{aligned}
 ```
 
 A mode grows if ``\mathrm{Im} \, σ > 0``, at the growth rate ``\mathrm{Im} \, σ``. Its pattern rotates eastward at the angular velocity ``\mathrm{Re} \, σ / m``.
+
+If ``r_h = r``, relaxation shifts every frequency from ``σ`` to ``σ - i r``. Every growth rate drops by exactly ``r``, while the structure and rotation of the modes, and the fastest-growing ``m``, stay the same. In [`normal_modes`](@ref QuasilinearEnsembles.LinearStability.normal_modes), ``r`` is `relaxation_rate` and ``r_h`` is `depth_relaxation_rate`.
 
 There is no flow through the ends of the latitude band. Latitude is staggered, with ``\hat u`` and ``\hat η`` at the cell centres and ``\hat v`` at the cell faces. For each ``m`` this is a dense eigenvalue problem, which [`normal_modes`](@ref QuasilinearEnsembles.LinearStability.normal_modes) solves.
 
@@ -205,7 +207,8 @@ end
 
 - Rossby–Haurwitz waves on solid-body rotation have the exact frequencies in a deep layer.
 - Growth rates in a deep layer match those of the barotropic vorticity equation, solved separately in terms of the streamfunction.
-- Relaxation damps a nondivergent mode at exactly the relaxation rate.
+- Relaxing the winds and the depth at the same rate lowers every growth rate by exactly that rate.
+- Relaxing only the winds damps a nondivergent mode at the relaxation rate.
 - With the jet and polar vortex fitted by [Rostami2017](@citet), the fastest-growing mode has ``m = 6``, as they find.
 
 ## Reference
