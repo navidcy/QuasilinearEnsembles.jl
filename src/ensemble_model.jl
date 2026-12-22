@@ -33,7 +33,7 @@ Adapt.adapt_structure(to, f::FieldForcing) = FieldForcing(adapt(to, f.field))
 """
     EnsembleQLModel
 
-A coherent flow and an ensemble of `N` eddy members, stepped in lockstep. See
+A coherent flow and an ensemble of ``N`` eddy members, stepped in lockstep. See
 the constructor `EnsembleQLModel(grid; ...)`.
 """
 struct EnsembleQLModel{C, M, P, E, S, F} <: AbstractModel{Nothing, Nothing}
@@ -54,8 +54,8 @@ end
 
 Ensemble quasilinear model. It holds
 
-- `coherent`: a `HydrostaticFreeSurfaceModel` for the coherent flow `P q`, forced by the
-  eddy flux `-P⟨N(u′)⟩`;
+- `coherent`: a `HydrostaticFreeSurfaceModel` for the coherent flow ``P q``, forced by the
+  eddy flux ``-P⟨N(u')⟩``;
 - `members`: `ensemble_size` `HydrostaticFreeSurfaceModel`s for the eddies, each with
   `Linearized(momentum_advection, coherent.velocities)`.
 
@@ -64,7 +64,7 @@ are passed to every model. `stochastic_forcing` is a [`RingForcing`](@ref) or `n
 each member receives an independent realisation every time step.
 
 Each `time_step!` advances every model, adds the stochastic forcing to the
-members, removes the coherent part from the members (`(I - P)`, or the ensemble mean for
+members, removes the coherent part from the members (``I - P``, or the ensemble mean for
 `EnsembleMean()`), projects the coherent flow, recomputes the eddy flux, and updates the
 tendencies of every model so they are consistent with the new state.
 
@@ -127,8 +127,8 @@ Base.getproperty(model::EnsembleQLModel, name::Symbol) =
 """
     enforce_projection!(model::EnsembleQLModel)
 
-Project the coherent flow, `q ← P q`, and remove the coherent part from every member,
-`q′ ← (I - P) q′`. For `EnsembleMean()` the members have their ensemble mean removed.
+Project the coherent flow, ``q ← P q``, and remove the coherent part from every member,
+``q' ← (I - P) q'``. For `EnsembleMean()` the members have their ensemble mean removed.
 """
 function enforce_projection!(model::EnsembleQLModel)
     P = model.projection
@@ -228,8 +228,8 @@ end
 """
     compute_eddy_flux!(model::EnsembleQLModel)
 
-Compute the eddy forcing of the coherent flow, `-P⟨N(u′)⟩`, where `N(u′)` is the
-momentum advection of each member by itself and `⟨⋅⟩` is the ensemble average.
+Compute the eddy forcing of the coherent flow, ``-P⟨N(u')⟩``, where ``N(u')`` is the
+momentum advection of each member by itself and ``⟨⋅⟩`` is the ensemble average.
 """
 function compute_eddy_flux!(model::EnsembleQLModel)
     Fu, Fv = model.eddy_flux

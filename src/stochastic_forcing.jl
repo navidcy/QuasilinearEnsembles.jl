@@ -14,9 +14,10 @@ using Oceananigans.BoundaryConditions: fill_halo_regions!
 """
     normalized_legendre(ℓmax, μ)
 
-Return the matrix `P` with `P[ℓ+1, m+1] = P̄ₗᵐ(μ)` for `0 ≤ m ≤ ℓ ≤ ℓmax`, normalised so that
-`Yₗᵐ(λ, μ) = P̄ₗᵐ(μ) e^{imλ}` is orthonormal on the unit sphere. Uses the standard stable
-recurrences, without the Condon–Shortley phase.
+Return the matrix `P` whose entry `P[ℓ+1, m+1]` is ``\\bar{P}_ℓ^m(μ)`` for
+``0 ≤ m ≤ ℓ ≤ ℓ_{\\max}``, normalised so that ``Y_ℓ^m(λ, μ) = \\bar{P}_ℓ^m(μ) e^{imλ}`` is
+orthonormal on the unit sphere. Uses the standard stable recurrences, without the
+Condon–Shortley phase.
 """
 function normalized_legendre(ℓmax, μ)
     P = zeros(ℓmax + 1, ℓmax + 1)
@@ -39,10 +40,10 @@ end
 """
     real_spherical_harmonic_basis(λ, φ, ℓs)
 
-Values of the real spherical harmonics with degrees in `ℓs` (all orders `m`) at points
+Values of the real spherical harmonics with degrees in `ℓs` (all orders ``m``) at points
 with longitude `λ` and latitude `φ` (degrees). Returns a matrix of size
-`(length(λ), number_of_modes)`. For `m > 0` the cosine and sine harmonics carry a factor
-`√2`, so the basis is orthonormal on the unit sphere.
+`(length(λ), number_of_modes)`. For ``m > 0`` the cosine and sine harmonics carry a factor
+``\\sqrt{2}``, so the basis is orthonormal on the unit sphere.
 """
 function real_spherical_harmonic_basis(λ, φ, ℓs)
     ℓmax = maximum(ℓs)
@@ -67,18 +68,20 @@ end
                 envelope = nothing, rng = Random.default_rng())
 
 White-in-time, non-divergent stochastic forcing of the horizontal velocity. The forcing is
-`f = ẑ × ∇ψ_f`. The streamfunction `ψ_f` is a random combination of the real spherical
-harmonics with degrees `ℓ_f - width ≤ ℓ ≤ ℓ_f + width`, with independent unit Gaussian
+``\\boldsymbol{f} = \\hat{\\boldsymbol{z}} × ∇ψ_f``. The streamfunction ``ψ_f`` is a random
+combination of the real spherical harmonics with degrees ``ℓ_f - δℓ ≤ ℓ ≤ ℓ_f + δℓ``, where
+``ℓ_f`` is `forcing_wavenumber` and ``δℓ`` is `width`, with independent unit Gaussian
 coefficients. That makes it statistically isotropic and homogeneous on the sphere, and
-diagonal in `(ℓ, m)`, as in the S3T formulation.
+diagonal in ``(ℓ, m)``, as in the S3T formulation.
 
 On grids that do not cover the sphere (for example a polar cap), pass an
-`envelope(λ, φ)` that vanishes at the boundaries. It multiplies `ψ_f`.
+`envelope(λ, φ)` that vanishes at the boundaries. It multiplies ``ψ_f``.
 
-Each realisation is rescaled so that `½⟨|f|²⟩ = energy_injection_rate` exactly, where
-`⟨⋅⟩` is the area average. [`apply_stochastic_forcing!`](@ref) adds `√Δt f` to the
-velocities after a time step (Euler–Maruyama), so the expected energy injected per unit
-time is `energy_injection_rate`.
+Each realisation is rescaled so that ``\\tfrac{1}{2}⟨|\\boldsymbol{f}|^2⟩`` equals
+`energy_injection_rate` exactly, where ``⟨⋅⟩`` is the area average.
+[`apply_stochastic_forcing!`](@ref) adds ``\\sqrt{Δt} \\, \\boldsymbol{f}`` to the
+velocities after a time step (Euler–Maruyama), so the expected energy injected per unit time
+is `energy_injection_rate`.
 
 The basis is evaluated once at every streamfunction node and stored, so the memory cost is
 (number of nodes) × (number of modes). This suits tests and moderate resolutions.
@@ -142,7 +145,8 @@ Base.show(io::IO, f::RingForcing) = print(io, summary(f))
 """
     kinetic_energy(u, v)
 
-Area-averaged kinetic energy per unit mass, `½(⟨u²⟩ + ⟨v²⟩)`.
+Area-averaged kinetic energy per unit mass, ``\\tfrac{1}{2}(⟨u^2⟩ + ⟨v^2⟩)``, with ``⟨⋅⟩`` the
+area average.
 """
 function kinetic_energy(u, v)
     U² = Field(Average(u * u)); compute!(U²)
@@ -156,7 +160,7 @@ first_value(f) = f.grid isa MultiRegionGrids ? first(Array(interior(getregion(f,
     draw!(forcing::RingForcing)
 
 Draw a new realisation of the forcing into `forcing.fu` and `forcing.fv`, normalised so
-that `½⟨|f|²⟩ = energy_injection_rate`.
+that ``\\tfrac{1}{2}⟨|\\boldsymbol{f}|^2⟩`` equals `energy_injection_rate`.
 """
 function draw!(forcing::RingForcing)
     arch = architecture(forcing.grid)
@@ -201,8 +205,9 @@ end
 """
     apply_stochastic_forcing!(model, forcing, Δt)
 
-Draw a new forcing realisation and add `√Δt f` to the model's horizontal velocities
-(an Euler–Maruyama increment). Call it once per time step, after `time_step!`.
+Draw a new forcing realisation and add ``\\sqrt{Δt} \\, \\boldsymbol{f}`` to the model's
+horizontal velocities (an Euler–Maruyama increment). Call it once per time step, after
+`time_step!`.
 """
 function apply_stochastic_forcing!(model, forcing, Δt)
     draw!(forcing)

@@ -38,14 +38,14 @@ end
     BalancedZonalFlow(velocity; depth, radius, rotation_rate, gravitational_acceleration,
                       latitude = (-90, 90), points = 18001)
 
-A zonal flow `velocity(φ)`, with `φ` in degrees, and the layer depth `h(φ)` in gradient-wind
+A zonal flow `velocity(φ)`, with ``φ`` in degrees, and the layer depth ``h(φ)`` in gradient-wind
 balance with it,
 
 ```math
 \\frac{g}{a} \\frac{\\mathrm{d}h}{\\mathrm{d}φ} = - u \\left ( 2Ω \\sin φ + \\frac{u \\tan φ}{a} \\right ) .
 ```
 
-`depth` is the area-weighted mean of `h` over `latitude`. All quantities are in SI units.
+`depth` is the area-weighted mean of ``h`` over `latitude`. All quantities are in SI units.
 Throws an `ArgumentError` if the layer vanishes anywhere.
 """
 function BalancedZonalFlow(velocity; depth, radius, rotation_rate, gravitational_acceleration,
@@ -75,7 +75,7 @@ function layer_depth(flow::BalancedZonalFlow, φ)
     return (1 - (x - i)) * flow.depth[i] + (x - i) * flow.depth[i+1]
 end
 
-"Local deformation radius `√(g h) / |2Ω sin φ|` of `flow` at latitude `φ` (degrees)."
+"Local deformation radius ``\\sqrt{g h} / |2Ω \\sin φ|`` of `flow` at latitude `φ` (degrees)."
 deformation_radius(flow::BalancedZonalFlow, φ) =
     sqrt(flow.gravitational_acceleration * layer_depth(flow, φ)) / abs(2flow.rotation_rate * sind(φ))
 
@@ -93,9 +93,9 @@ end
 """
     stability_matrix(flow, m; latitude = (-90, 90), Δφ = 0.25, relaxation_rate = 0)
 
-The matrix whose eigenvalues are the frequencies `σ` of the normal modes of `flow` with zonal
-wavenumber `m`. Rows and columns are ordered as `û` (cell centres), `v̂` (interior faces) and `η̂`
-(cell centres).
+The matrix whose eigenvalues are the frequencies ``σ`` of the normal modes of `flow` with zonal
+wavenumber `m`. Rows and columns are ordered as ``\\hat{u}`` (cell centres), ``\\hat{v}`` (interior
+faces) and ``\\hat{η}`` (cell centres).
 """
 function stability_matrix(flow::BalancedZonalFlow, m; latitude = (-90, 90), Δφ = 0.25, relaxation_rate = 0)
     first(flow.latitude) ≤ latitude[1] < latitude[2] ≤ last(flow.latitude) ||
@@ -139,7 +139,7 @@ function stability_matrix(flow::BalancedZonalFlow, m; latitude = (-90, 90), Δφ
 end
 
 """
-A normal mode `(u, i v, η)(φ) exp[i(mλ - σt)]`. `latitude` holds the cell centres (degrees), where
+A normal mode ``(u, i v, η)(φ) \\, e^{i(mλ - σt)}``. `latitude` holds the cell centres (degrees), where
 `u`, `η` and the zonal-mean energy density `energy` are given; `v` is at the cell faces.
 See [`normal_modes`](@ref).
 """
@@ -153,10 +153,10 @@ struct NormalMode{T}
     energy :: Vector{Float64}
 end
 
-"Growth rate `Im σ` of a mode (s⁻¹)."
+"Growth rate ``\\mathrm{Im} \\, σ`` of a mode (s⁻¹)."
 growth_rate(mode::NormalMode) = imag(mode.frequency)
 
-"Angular velocity `Re σ / m` at which the pattern of a mode rotates eastward (rad s⁻¹)."
+"Angular velocity ``\\mathrm{Re} \\, σ / m`` at which the pattern of a mode rotates eastward (rad s⁻¹)."
 angular_velocity(mode::NormalMode) = real(mode.frequency) / mode.wavenumber
 
 "Latitude (degrees) of the centroid of a mode's energy. It tells which jet the mode belongs to."
@@ -171,15 +171,15 @@ Base.show(io::IO, mode::NormalMode) =
 """
     normal_modes(flow, m; latitude = (-90, 90), Δφ = 0.25, relaxation_rate = 0, count = 12)
 
-The `count` fastest-growing [`NormalMode`](@ref)s of `flow` with zonal wavenumber `m ≥ 1`, fastest first.
+The `count` fastest-growing [`NormalMode`](@ref)s of `flow` with zonal wavenumber ``m ≥ 1``, fastest first.
 
 - `latitude`: the band to solve in, in degrees. There is no flow through an end that is not a
   pole, so the ends must be far from the jet of interest. The cost grows as the cube of the
   number of cells.
 - `Δφ`: the grid spacing in degrees. Modes with thin critical layers need a fine grid: halve it to check.
-- `relaxation_rate`: rate (s⁻¹) at which `u` and `v` relax to the basic state.
+- `relaxation_rate`: rate (s⁻¹) at which ``u`` and ``v`` relax to the basic state.
 
-Several jets can be unstable at the same `m`; use [`energy_latitude`](@ref) to choose among them.
+Several jets can be unstable at the same ``m``; use [`energy_latitude`](@ref) to choose among them.
 Modes whose growth rate falls as `Δφ` shrinks belong to the discretised continuous spectrum
 and are not instabilities of the flow.
 """
