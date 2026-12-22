@@ -10,12 +10,12 @@
 # ```
 
 using Printf
+using Oceananigans.Units: day # an Earth day; all rates below are per Earth day
 using QuasilinearEnsembles.LinearStability
 
 const saturn = (radius = 58232e3,                                 # m, mean radius
                 rotation_rate = 2π / (10 * 3600 + 39 * 60 + 22.4), # s⁻¹, System III
                 gravitational_acceleration = 10.44)               # m s⁻²
-const day = 86400
 
 # ## Winds
 #
@@ -73,7 +73,7 @@ const north = (latitude = (55, 90), jet = (70, 80.5), m = 1:14)
 const south = (latitude = (-90, -40), jet = (-63, -50), m = 1:23)
 
 cases = [("Cassini, H = 110 km",               cassini_wind, 110e3, Inf, north),
-         ("Cassini, H = 110 km, τ = 10 days",  cassini_wind, 110e3, 10,  north),
+         ("Cassini, H = 110 km, τ = 10 Earth days",  cassini_wind, 110e3, 10,  north),
          ("Cassini, H = 96 km",                cassini_wind, 96e3,  Inf, north),
          ("Cassini, H = 250 km",               cassini_wind, 250e3, Inf, north),
          ("Gaussian jet, σ = 1300 km",         gaussian_hexagon_jet(1300e3), 110e3, Inf, north),
@@ -89,7 +89,7 @@ function jet_growth_rate(flow, m, region, τ)
 end
 
 open(joinpath(@__DIR__, "growth_rates.csv"), "w") do io
-    println(io, "case,m,growth_rate_per_day")
+    println(io, "case,m,growth_rate_per_earth_day")
     for (name, wind, depth, τ, region) in cases
         flow = BalancedZonalFlow(wind; depth, saturn...)
         σ = [jet_growth_rate(flow, m, region, τ) for m in region.m]
@@ -97,6 +97,6 @@ open(joinpath(@__DIR__, "growth_rates.csv"), "w") do io
             @printf(io, "\"%s\",%d,%.4f\n", name, m, σₘ)
         end
         best = argmax(replace(σ, NaN => -Inf))
-        @printf("%-36s fastest m = %2d (%.2f per day); m = 6: %.2f per day\n", name, region.m[best], σ[best], σ[6])
+        @printf("%-38s fastest m = %2d (%.2f per Earth day); m = 6: %.2f per Earth day\n", name, region.m[best], σ[best], σ[6])
     end
 end
