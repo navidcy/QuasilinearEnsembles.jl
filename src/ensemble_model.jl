@@ -1,10 +1,13 @@
 using KernelAbstractions: @kernel, @index
-using Oceananigans: prognostic_fields
+using Oceananigans: fields, prognostic_fields
+using Oceananigans.Grids: surface_kernel_parameters
+using Oceananigans.ImmersedBoundaries: mask_immersed_field!
 using Oceananigans.Models: AbstractModel
+using Oceananigans.Models.HydrostaticFreeSurfaceModels: update_vertical_velocities!
 using Oceananigans.Operators: Vᶠᶜᶜ, Vᶜᶠᶜ
-using Oceananigans.TimeSteppers: update_state!
-using Oceananigans.Utils: launch!
-import Oceananigans.TimeSteppers: time_step!
+using Oceananigans.TimeSteppers: QuasiAdamsBashforth2TimeStepper
+using Oceananigans.Utils: @apply_regionally, launch!
+import Oceananigans.TimeSteppers: time_step!, update_state!
 
 #####
 ##### A field used as a (discrete-form) forcing, with multi-region support
@@ -71,8 +74,9 @@ members, removes the coherent part from the members (``I - P``, or the ensemble 
 `EnsembleMean()`), projects the coherent flow, recomputes the eddy flux, and updates the
 tendencies of every model so they are consistent with the new state.
 
-With the default `QuasiAdamsBashforth2` time stepper this calls `update_state!` twice per
-model per step (once inside each model's own `time_step!`).
+Each model computes its tendencies once per step, at the end of the ensemble's step: the update
+at the end of each model's own `time_step!` is replaced by a cheaper one
+(see [`LockstepUpdate`](@ref QuasilinearEnsembles.LockstepUpdate)).
 """
 function EnsembleQLModel(grid; ensemble_size,
                          projection = ZonalMean(),
@@ -265,6 +269,51 @@ end
 ##### Time stepping
 #####
 
+# NOTE: `LockstepUpdate` and its `update_state!` method work around the lack of a hook in
+# Oceananigans to skip the `update_state!` at the end of `time_step!`. If they turn out
+# useful, move them to Oceananigans, for example as a keyword argument
+# `time_step!(model, Δt; update_state = false)`, and delete them here.
+# See https://github.com/navidcy/QuasilinearEnsembles.jl/issues/9.
+
+"""
+    LockstepUpdate()
+
+Pass as the `callbacks` of a model's `time_step!` to leave out the tendency computation at the
+end of the step. `time_step!` hands its `callbacks` on to `update_state!`, so the choice is made
+by dispatch. It is an empty collection of callbacks.
+
+Use it only when `update_state!(model)` is called before the model's next step, as
+`time_step!(::EnsembleQLModel, Δt)` does. Otherwise the next step uses old tendencies.
+"""
+struct LockstepUpdate end
+
+Base.iterate(::LockstepUpdate, state = nothing) = nothing
+
+"""
+$(TYPEDSIGNATURES)
+
+Update only what the ensemble needs between a model's own step and the full `update_state!`
+that ends the ensemble's step: the tracer halos, which the Yin-Yang projections read, and the
+vertical velocity, which the eddy flux reads. Tendencies, pressure and closure fields keep
+their old values.
+
+Before the first step this is a full `update_state!`, because `time_step!` has then just
+reconciled the free surface and the vertical coordinate with the velocities.
+"""
+function update_state!(model::HydrostaticFreeSurfaceModel{<:QuasiAdamsBashforth2TimeStepper}, ::LockstepUpdate)
+    model.clock.iteration == 0 && return update_state!(model)
+
+    grid = model.grid
+    @apply_regionally mask_immersed_field!(model.tracers)
+    fill_halo_regions!(model.tracers, model.clock, fields(model))
+    @apply_regionally begin
+        surface_params = surface_kernel_parameters(grid)
+        update_vertical_velocities!(model.velocities, grid, model, parameters=surface_params)
+    end
+
+    return nothing
+end
+
 """
 $(TYPEDSIGNATURES)
 
@@ -292,9 +341,9 @@ function time_step!(model::EnsembleQLModel, Δt; callbacks = [], euler = false)
     # Members first: on their first step they update their state, which must see the
     # coherent flow at the old time.
     for member in model.members
-        time_step!(member, Δt; euler)
+        time_step!(member, Δt; euler, callbacks = LockstepUpdate())
     end
-    time_step!(model.coherent, Δt; euler)
+    time_step!(model.coherent, Δt; euler, callbacks = LockstepUpdate())
 
     forcing = model.stochastic_forcing
     if !isnothing(forcing)
@@ -306,8 +355,8 @@ function time_step!(model::EnsembleQLModel, Δt; callbacks = [], euler = false)
     enforce_projection!(model)
     compute_eddy_flux!(model)
 
-    # Recompute the tendencies with the coherent flow, the eddy flux and the members
-    # all at the new time.
+    # Compute the tendencies, once per model, with the coherent flow, the eddy flux and
+    # the members all at the new time.
     update_state!(model.coherent, callbacks)
     for member in model.members
         update_state!(member)

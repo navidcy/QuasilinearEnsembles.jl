@@ -24,9 +24,9 @@ Each `time_step!(model, Δt)`
 2. adds an independent realisation of the [`RingForcing`](@ref), ``\sqrt{\Delta t}\,\boldsymbol{\xi}_n``, to each member,
 3. projects the coherent state (``\boldsymbol{U} \leftarrow P\boldsymbol{U}``) and removes the coherent part from each member (``\boldsymbol{u}'_n \leftarrow (I-P)\boldsymbol{u}'_n``; for `EnsembleMean()`, the ensemble mean is subtracted from the members),
 4. recomputes the eddy flux, and
-5. recomputes every model's tendencies with all states at the new time.
+5. computes every model's tendencies with all states at the new time.
 
-Step 5 repeats the tendency computation that each model's own `time_step!` already did with a partly updated state. That doubles the tendency cost. It keeps the scheme simple and correct, and removing it needs a lockstep hook in Oceananigans.
+Step 5 is the only tendency computation. A model's own `time_step!` normally ends with one too, but at that point the ensemble is only partly updated, so in step 1 it is replaced by a cheaper update of the tracer halos and the vertical velocity (see [`LockstepUpdate`](@ref QuasilinearEnsembles.LockstepUpdate)). The first time step also computes tendencies when it initialises the models.
 
 ## Energy transfer
 
