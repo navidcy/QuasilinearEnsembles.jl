@@ -63,10 +63,15 @@ any other profile, with η̄ rebalanced to it. `make_targets.jl` writes:
   the 1,000-day run with u, v and η relaxed over 10 days; the correction is smoothed over 0.75°
   and applied poleward of ~25°. Hexagon jet 89.6 m s⁻¹, FWHM 2,660 km (Cassini: 81.6, 2,850 km).
 - `data/target_narrow_hexagon.csv`: the hexagon jet 30% narrower (FWHM 2,000 km), same peak.
+- `data/target_mj2015_hexagon.csv`: the hexagon jet replaced by the Gaussian jet of
+  Morales-Juberías et al. (2015), 125 m s⁻¹ with peak curvature 10⁻¹⁰ m⁻¹ s⁻¹ (FWHM 2,630 km).
+- `data/target_observed_npv.csv`: the observed north polar vortex (zonal mean of the Antuñano et
+  al. 2015 wind maps, peak 139 m s⁻¹ at 88.6°N) in place of the mirrored southern one north of
+  82.5°N; `data/target_strong_npv.csv`: the same 30% stronger (181 m s⁻¹).
 
-It also checks the layer depth (minimum 33 km for all three at H = 110 km) and gives the
-fastest-growing m of the linear problem (`LinearStability`): north m = 10 for Cassini and the
-eddy-corrected target, 13 for the narrow jet; south m = 17 for all three.
+It also checks the layer depth (minimum 30–34 km for all at H = 110 km) and gives the
+fastest-growing m of the linear problem (`LinearStability`): north m = 10 for all but the narrow
+jet (13); south m = 17 for all. The polar vortex does not change the hexagon jet's linear m.
 
 ## Tilting the axis: is a pattern a grid imprint?
 
