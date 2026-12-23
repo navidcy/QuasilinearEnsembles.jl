@@ -20,6 +20,7 @@
 # | `SATURN_WINDS`        | `mj15`    | `mj15` (one jet) or `cassini` (the observed winds, on `yinyang`) |
 # | `SATURN_DEEP_FRACTION` | `1`      | for `cassini`: deep wind over cloud-level wind poleward of 50°; `0` is no deep wind there |
 # | `SATURN_DEEP_JET_FRACTION` | `1`  | for `cassini`: the same under the hexagon jet only (71°–79°N), on top of the above |
+# | `SATURN_DEEP_JET_WIND` | `fraction` | for `cassini`: `fraction`, or `mj15` for MJ15's westward deep wind under the hexagon jet |
 # | `SATURN_PROFILE_FILE` |           | for `cassini`: another wind, from a CSV file of planetocentric latitude (-90 to 90) and u |
 # | `SATURN_GRID`         | `channel` | `channel` (67.3°–87.3°N, as MJ15) or `yinyang` (whole sphere; always for `cassini`) |
 # | `SATURN_NLAMBDA`, `SATURN_NPHI` | `256`, `64` | channel cells in longitude and latitude (0.31°)  |
@@ -32,7 +33,7 @@
 # | `SATURN_DEEP_DAYS`    | `1`       | relaxation time of the lower layer to its wind (`Inf`: free) |
 # | `SATURN_RELAX_DAYS`   | `Inf`     | relaxation time of the upper layer to its jet                |
 # | `SATURN_RELAX_H_DAYS` | as `SATURN_RELAX_DAYS` | relaxation time of the layer thickness (`Inf`: winds only) |
-# | `SATURN_RELAX`        | `mean`    | relax the zonal `mean` (channel only) or the `full` fields |
+# | `SATURN_RELAX`        | `mean`    | relax the zonal `mean` or the `full` fields (default `full` for `yinyang`) |
 # | `SATURN_NOISE`        | `0.01`    | perturbation, as a fraction of the jet's pressure drop       |
 # | `SATURN_SEED`         | `1234`    | seed of the perturbation's phases                            |
 # | `SATURN_STOP_DAYS`    | `500`     | run length (days)                                            |
@@ -58,6 +59,8 @@ winds in ("mj15", "cassini") || error("SATURN_WINDS must be \"mj15\" or \"cassin
 cassini    = winds == "cassini"
 deep_fraction = getfloat("SATURN_DEEP_FRACTION", 1)
 deep_jet_fraction = getfloat("SATURN_DEEP_JET_FRACTION", 1)
+deep_jet_wind = getenv("SATURN_DEEP_JET_WIND", "fraction")
+deep_jet_wind in ("fraction", "mj15") || error("SATURN_DEEP_JET_WIND must be \"fraction\" or \"mj15\"; got \"$deep_jet_wind\".")
 profile_file = getenv("SATURN_PROFILE_FILE", "")
 grid_kind  = getenv("SATURN_GRID", cassini ? "yinyang" : "channel")
 grid_kind in ("channel", "yinyang") || error("SATURN_GRID must be \"channel\" or \"yinyang\"; got \"$grid_kind\".")
@@ -72,7 +75,7 @@ deep_days  = getfloat("SATURN_DEEP_DAYS", 1)
 relax_days = getfloat("SATURN_RELAX_DAYS", Inf)
 relax_h_days = getfloat("SATURN_RELAX_H_DAYS", relax_days)
 relax_kind = getenv("SATURN_RELAX", channel ? "mean" : "full")
-relax_kind == "full" || (relax_kind == "mean" && channel) || error("SATURN_RELAX must be \"full\", or \"mean\" on the channel; got \"$relax_kind\".")
+relax_kind in ("mean", "full") || error("SATURN_RELAX must be \"mean\" or \"full\"; got \"$relax_kind\".")
 noise      = getfloat("SATURN_NOISE", 0.01)
 seed       = parse(Int, getenv("SATURN_SEED", 1234))
 stop_days  = getfloat("SATURN_STOP_DAYS", 500)
@@ -111,16 +114,17 @@ smoothstep(x) = (x = clamp(x, 0, 1); x^2 * (3 - 2x))
 
 upper_wind(φ) = U₀ * exp(-b₀ * (radius * deg2rad(φ - φ_jet))^2 / 2U₀)
 
-function lower_wind(φ)
-    series == 1 && return upper_wind(φ)
-    series == 2 && return 0.0
-    # Westward: -46 m/s at 67.3° to -5 m/s at 87.3°, with a shoulder under the jet. Beyond
-    # MJ15's channel (Yin-Yang grid only) it goes to zero at the pole and at 45°.
+# MJ15's westward deep wind: -46 m/s at 67.3° (planetographic) to -5 m/s at 87.3°, with a shoulder under the
+# jet. Beyond their channel (Yin-Yang grid only) it goes to zero at the pole and at 45°.
+
+function mj15_deep_wind(φ)
     φs, us = (67.3, 76.5, 78.0, 80.0, 87.3, 90.0), (-46.0, -30.0, -23.0, -21.0, -5.0, 0.0)
     φ ≤ φs[1] && return us[1] * smoothstep((φ - 45) / (φs[1] - 45))
     n = min(searchsortedlast(collect(φs), φ), length(φs) - 1)
     return us[n] + (us[n+1] - us[n]) * (φ - φs[n]) / (φs[n+1] - φs[n])
 end
+
+lower_wind(φ) = series == 1 ? upper_wind(φ) : series == 2 ? 0.0 : mj15_deep_wind(φ)
 
 # The observed winds are the cloud-level profile of García-Melendo et al. (2011, Icarus 215, 62–74)
 # from Cassini images, archived by NASA's PDS (https://doi.org/10.17189/1518962; `data/contzonal.csv`:
@@ -153,7 +157,8 @@ end
 # with MJ15's jet of series 3 (125 m/s, 2,630 km wide at half its height) in place of the hexagon jet.
 #
 # `SATURN_DEEP_JET_FRACTION` weakens the deep wind under the hexagon jet alone: fully between 71° and
-# 79°N, and not at all south of 68° or north of 82°N, under the polar vortex.
+# 79°N, and not at all south of 68° or north of 82°N, under the polar vortex. `SATURN_DEEP_JET_WIND=mj15`
+# puts MJ15's westward deep wind there instead, blended into the rest over the same latitudes.
 
 const profile = isempty(profile_file) ? nothing :
     let rows = [parse.(Float64, split(line, ',')) for line in Iterators.drop(eachline(profile_file), 1)]
@@ -167,12 +172,18 @@ function profile_wind(φ)
 end
 
 under_jet(φ) = smoothstep((φ - 68) / 3) * smoothstep((82 - φ) / 3)
-deep_share(φ) = (1 + (deep_fraction - 1) * smoothstep((abs(φ) - 45) / 5)) * (1 + (deep_jet_fraction - 1) * under_jet(φ))
+planetographic(φ) = atand((equatorial_radius / polar_radius)^2 * tand(φ))
+
+function deep_wind(φ, u)
+    deep = u * (1 + (deep_fraction - 1) * smoothstep((abs(φ) - 45) / 5))
+    under_the_jet = deep_jet_wind == "mj15" ? mj15_deep_wind(planetographic(φ)) : deep_jet_fraction * deep
+    return deep + under_jet(φ) * (under_the_jet - deep)
+end
 
 const φ₁, φ₂ = channel ? (67.3, 87.3) : (-90.0, 90.0)
 const table_φ = range(φ₁, φ₂, length = 18001)
 const upper_table = cassini ? (isnothing(profile) ? cassini_wind : profile_wind).(table_φ) : upper_wind.(table_φ)
-const lower_table = cassini ? deep_share.(table_φ) .* upper_table : lower_wind.(table_φ)
+const lower_table = cassini ? deep_wind.(table_φ, upper_table) : lower_wind.(table_φ)
 
 @inline function interpolate_table(φ, table, φ₁, Δφ)
     x = (φ - φ₁) / Δφ + 1
@@ -285,7 +296,9 @@ free_surface = channel ? SplitExplicitFreeSurface(grid; substeps, gravitational_
 #
 # The lower layer is held close to its wind by a fast relaxation. The upper layer can be
 # relaxed too: either its zonal mean only, which restores the jet without damping the waves, or
-# its full velocity.
+# its full velocity. For the zonal mean we relax the departure of ū(φ) from its initial value. On the
+# Yin-Yang grid ū is the mean of u remapped to a latitude-longitude grid, and its departure, computed with the
+# same remapping, is interpolated back to the panels. It is refreshed every few steps, because it changes over days.
 #
 # The target wind is balanced by a mass field, so that is relaxed as well, at a rate of its own. In a
 # layer model it would be the thickness h. Between fixed levels the buoyancy plays that part: h departs
@@ -312,13 +325,23 @@ end
     return @inbounds - ifelse(k == 1, p.deep_rate, p.rate) * (fields.v[i, j, k] - V)
 end
 
+# δū and δb̄ are the departures of the zonal means, in columns of latitude.
+
+@inline zonal_mean_departure(φ, δ, p) = interpolate_table(φ, δ, p.φ₁ᵐ, p.Δφᵐ)
+
 @inline function u_mean_relaxation(i, j, k, grid, clock, fields, p)
-    U = target(φnode(j, grid, Center()), k, p)
-    return @inbounds ifelse(k == 1, - p.deep_rate * (fields.u[i, j, k] - U), - p.rate * (p.ū[1, j, k] - U))
+    φ = φnode(i, j, k, grid, Face(), Center(), Center())
+    c = cos(panel_angle(i, j, grid, Face(), Center()))
+    return @inbounds ifelse(k == 1, - p.deep_rate * (fields.u[i, j, k] - target(φ, k, p) * c),
+                                    - p.rate * zonal_mean_departure(φ, p.δū, p) * c)
 end
 
-@inline v_deep_relaxation(i, j, k, grid, clock, fields, p) =
-    @inbounds - ifelse(k == 1, p.deep_rate, zero(p.deep_rate)) * fields.v[i, j, k]
+@inline function v_mean_relaxation(i, j, k, grid, clock, fields, p)
+    φ = φnode(i, j, k, grid, Center(), Face(), Center())
+    s = sin(panel_angle(i, j, grid, Center(), Face()))
+    return @inbounds ifelse(k == 1, - p.deep_rate * (fields.v[i, j, k] - target(φ, k, p) * s),
+                                    - p.rate * zonal_mean_departure(φ, p.δū, p) * s)
+end
 
 @inline function b_relaxation(i, j, k, grid, clock, fields, p)
     φ = φnode(i, j, k, grid, Center(), Center(), Center())
@@ -327,9 +350,8 @@ end
 end
 
 @inline function b_mean_relaxation(i, j, k, grid, clock, fields, p)
-    φ = φnode(j, grid, Center())
-    B = interpolate_table(φ, ifelse(k == 1, p.lower_b, p.upper_b), p.φ₁, p.Δφ)
-    return @inbounds - p.h_rate * (p.b̄[1, j, k] - B)
+    φ = φnode(i, j, k, grid, Center(), Center(), Center())
+    return - p.h_rate * ifelse(k == 1, zonal_mean_departure(φ, p.δb̄_lower, p), zonal_mean_departure(φ, p.δb̄_upper, p))
 end
 
 parameters = (deep_rate = 1 / (deep_days * days), rate = 1 / (relax_days * days), h_rate = 1 / (relax_h_days * days),
@@ -338,10 +360,13 @@ parameters = (deep_rate = 1 / (deep_days * days), rate = 1 / (relax_days * days)
               φ₁ = first(table_φ), Δφ = step(table_φ))
 
 if relax_kind == "mean"
-    ū, b̄ = Field{Nothing, Center, Center}(grid), Field{Nothing, Center, Center}(grid)
-    forcing = (u = Forcing(u_mean_relaxation; discrete_form = true, parameters = (; parameters..., ū)),
-               v = Forcing(v_deep_relaxation; discrete_form = true, parameters),
-               b = Forcing(b_mean_relaxation; discrete_form = true, parameters = (; parameters..., b̄)))
+    Nᵐ = channel ? Nφ : 2Nφ # latitudes of the zonal means
+    Δφᵐ = (φ₂ - φ₁) / Nᵐ
+    departures = NamedTuple(name => on_architecture(arch, zeros(Nᵐ)) for name in (:δū, :δb̄_lower, :δb̄_upper))
+    parameters = (; parameters..., departures..., φ₁ᵐ = φ₁ + Δφᵐ / 2, Δφᵐ)
+    forcing = (u = Forcing(u_mean_relaxation; discrete_form = true, parameters),
+               v = Forcing(v_mean_relaxation; discrete_form = true, parameters),
+               b = Forcing(b_mean_relaxation; discrete_form = true, parameters))
 else
     forcing = (u = Forcing(u_relaxation; discrete_form = true, parameters),
                v = Forcing(v_relaxation; discrete_form = true, parameters),
@@ -373,16 +398,26 @@ simulation = Simulation(model; Δt, stop_time = stop_days * days)
 cassini && add_conservation_fixer!(simulation)
 
 if relax_kind == "mean"
-    zonal_means = (ū => Field(Average(model.velocities.u, dims = 1)), b̄ => Field(Average(model.tracers.b, dims = 1)))
-    function update_zonal_means!(sim)
-        for (mean, average) in zonal_means
-            compute!(average)
-            interior(mean) .= interior(average)
+    eastward = channel ? model.velocities.u : first(remapped_field((model.velocities.u, model.velocities.v)))
+    buoyancy = channel ? model.tracers.b : remapped_field(model.tracers.b)
+    ū, b̄ = Field(Average(eastward, dims = 1)), Field(Average(buoyancy, dims = 1))
+    size(ū, 2) == Nᵐ || error("the zonal means have $(size(ū, 2)) latitudes, not $Nᵐ.")
+
+    function zonal_means()
+        foreach(compute!, (eastward, buoyancy, ū, b̄))
+        return (δū = interior(ū, 1, :, 2), δb̄_lower = interior(b̄, 1, :, 1), δb̄_upper = interior(b̄, 1, :, 2))
+    end
+
+    const initial_means = map(copy, zonal_means())
+
+    function update_departures!(sim)
+        means = zonal_means()
+        for name in keys(departures)
+            departures[name] .= means[name] .- initial_means[name]
         end
         return nothing
     end
-    update_zonal_means!(simulation)
-    add_callback!(simulation, update_zonal_means!, IterationInterval(1))
+    add_callback!(simulation, update_departures!, IterationInterval(10))
 end
 
 # The stratification b₁ - b₂ must stay positive. Where it does not, the layers overturn at the grid
@@ -430,8 +465,9 @@ simulation.output_writers[:fields] = JLD2Writer(model, outputs; filename = prefi
                                                 overwrite_files = true)
 
 time_scale(τ) = isfinite(τ) ? "over $τ days" : "off"
-case = cassini ? @sprintf("%s winds over %.2g times those winds poleward of 50°, times %.2g under the hexagon jet",
-                          isnothing(profile) ? "Cassini" : basename(profile_file), deep_fraction, deep_jet_fraction) :
+case = cassini ? @sprintf("%s winds over %.2g times those winds poleward of 50°, %s under the hexagon jet",
+                          isnothing(profile) ? "Cassini" : basename(profile_file), deep_fraction,
+                          deep_jet_wind == "mj15" ? "MJ15's westward wind" : @sprintf("times %.2g", deep_jet_fraction)) :
                  @sprintf("MJ15 series %d (U₀ = %.0f m/s, σ = %.0f km)", series, U₀, sqrt(U₀ / b₀) / 1e3)
 
 @info @sprintf("%s on %s: L_d = %.0f km, h₁/h₂ = %.2g, deep wind %s, relaxation of the upper %s wind %s and of the thickness %s, Δt = %.0f s, %d substeps",

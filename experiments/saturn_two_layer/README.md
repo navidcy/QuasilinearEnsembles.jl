@@ -26,7 +26,8 @@ mean/eddy split.
 - **Deformation radius.** 1,100 km for the upper layer, the value MJ15 quote.
 - **Maintaining the jet.** The upper wind and the layer thickness are relaxed to the balanced initial
   state, over `SATURN_RELAX_DAYS` (off by default) and `SATURN_RELAX_H_DAYS` (the same unless set).
-  - On the channel only the zonal means are relaxed, which restores the jet without damping the waves.
+  - With `SATURN_RELAX=mean` (the default on the channel) only the zonal means of the upper wind and of the
+    buoyancy are relaxed, which restores the jet without damping the waves. The deep wind is held in full.
   - Between fixed levels the buoyancy plays the part of the thickness, so b is relaxed in both levels.
   - Relaxing the winds alone lets the thickness drift away from balance with them. It also damps
     short waves more than long ones. In a narrow channel with τ = 10 days, it lowers the growth rate by
@@ -88,7 +89,7 @@ Saturn's observed winds and both polar vortices above, and a deep wind that is
 equals the wind above: gravity measurements suggest that Saturn's low-latitude jets are deep, and
 with a deep layer at rest below them the model blows up within two days at the seam between the
 panels. The planet and the winds are those of the one-layer experiment. The full fields are relaxed, not
-only their zonal means.
+only their zonal means, unless `SATURN_RELAX=mean`.
 
 The Yin-Yang grid itself seeds m = 4: at 0.5° its errors give v of about 0.1 m s⁻¹, mostly m = 4, in the
 first days. The random initial perturbation (`SATURN_NOISE`) has to be well above that, or the grid picks the wave.
@@ -143,7 +144,42 @@ Tested for 4 days on CPU at 0.5° with τ = 10 days: the jets stay balanced, wit
 It also differs from MJ15 in having two levels instead of 20, relaxation of winds and thickness over τ, and a
 sphere on which the jet's circle is 92,000 km around instead of 87,000 km. That favours an m about 6% higher.
 
-Tested so far:
+### MJ15's jet over their westward deep wind, relaxing only the zonal mean
+
+This variant is the closest to MJ15's series 3, the one whose hexagon barely drifts:
+
+```sh
+SATURN_WINDS=cassini SATURN_PROFILE_FILE=experiments/saturn_two_layer/data/target_mj2015_hexagon.csv
+SATURN_DEEP_JET_WIND=mj15 SATURN_THICKNESS_RATIO=0.04 SATURN_LD_KM=1100
+SATURN_RELAX=mean SATURN_RELAX_DAYS=10
+```
+
+- **Deep wind:** the bottom wind of their Fig. 3 between 71° and 79°N (planetocentric), from about −34 m s⁻¹
+  to −19 m s⁻¹. It is blended into the cloud wind by 68° and 82°N. Their channel is wider, 63° to 87°N, but
+  putting the westward wind from 65° to 79°N or from 67° to 82°N instead hardly changes the growth rates at the jet.
+- **Polar vortex:** kept, with the deep wind equal to the cloud wind below it. MJ15 have no vortex.
+- **Relaxation:** only the zonal means of the upper wind and of the buoyancy, so the waves of the upper layer
+  are not damped. MJ15 say that a Rayleigh term restores the jet's zonal kinetic energy, without a time scale.
+- **The deep wind is held in full** over 1 day. In MJ15 it does not change in 500 days. With only its zonal mean
+  held, the deep jets are unstable by themselves, at up to 0.7 per day at 55°S.
+- **h₁/h₂ = 0.04** instead of 0.01. This is our choice, not a value from MJ15, and it sets which wave wins:
+
+  | h₁/h₂ | m = 6, per day | fastest up to m = 13 |
+  |---|---|---|
+  | 0.01 | 0.005 | m = 12 to 13, 0.06 |
+  | 0.04 | 0.07 | m = 7, 0.08 |
+  | 0.07 | 0.16 | m = 7, 0.18 |
+  | 0.15 | 0.38 | m = 8, 0.47 |
+
+  These are linear quasi-geostrophic rates without wave damping, for L_d = 1,100 km. At 0.04 the wave needs
+  weeks to grow. In MJ15 it settles after 400 days. Waves on the other jets grow at most at 0.04 per day.
+  Relaxing the full fields over 10 days would remove 0.1 per day, enough to kill it.
+
+Tested for 4 days on CPU at 0.5°: the least static stability stays at 0.60, there is no grid-scale noise, and the
+zonal-mean jet stays within 2 m s⁻¹ of its start. The relaxation restores a zonal departure at 1/τ to within 0.3%
+and does not act on an m = 6 wave added to it.
+
+### Tests with the observed winds
 
 - **CPU, 0.5°, 3 days, winds and thickness relaxed over 10 days:** with and without the deep wind, the jets keep
   their speed and there is no grid-scale noise.
