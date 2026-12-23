@@ -19,6 +19,8 @@
 # | `SATURN_ARCH`         | `CPU`     | `GPU` or `CPU`                                               |
 # | `SATURN_WINDS`        | `mj15`    | `mj15` (one jet) or `cassini` (the observed winds, on `yinyang`) |
 # | `SATURN_DEEP_FRACTION` | `1`      | for `cassini`: deep wind over cloud-level wind poleward of 50°; `0` is no deep wind there |
+# | `SATURN_DEEP_JET_FRACTION` | `1`  | for `cassini`: the same under the hexagon jet only (71°–79°N), on top of the above |
+# | `SATURN_PROFILE_FILE` |           | for `cassini`: another wind, from a CSV file of planetocentric latitude (-90 to 90) and u |
 # | `SATURN_GRID`         | `channel` | `channel` (67.3°–87.3°N, as MJ15) or `yinyang` (whole sphere; always for `cassini`) |
 # | `SATURN_NLAMBDA`, `SATURN_NPHI` | `256`, `64` | channel cells in longitude and latitude (0.31°)  |
 # | `SATURN_NPHI`         | `360`     | for `yinyang`: cells per panel in latitude (0.25°)           |
@@ -55,6 +57,8 @@ winds      = getenv("SATURN_WINDS", "mj15")
 winds in ("mj15", "cassini") || error("SATURN_WINDS must be \"mj15\" or \"cassini\"; got \"$winds\".")
 cassini    = winds == "cassini"
 deep_fraction = getfloat("SATURN_DEEP_FRACTION", 1)
+deep_jet_fraction = getfloat("SATURN_DEEP_JET_FRACTION", 1)
+profile_file = getenv("SATURN_PROFILE_FILE", "")
 grid_kind  = getenv("SATURN_GRID", cassini ? "yinyang" : "channel")
 grid_kind in ("channel", "yinyang") || error("SATURN_GRID must be \"channel\" or \"yinyang\"; got \"$grid_kind\".")
 channel    = grid_kind == "channel"
@@ -145,11 +149,29 @@ function cassini_wind(φ)
     return u * smoothstep(90 - abs(φ))
 end
 
-deep_share(φ) = 1 + (deep_fraction - 1) * smoothstep((abs(φ) - 45) / 5)
+# `SATURN_PROFILE_FILE` replaces the whole profile. `data/target_mj2015_hexagon.csv` is the observed one
+# with MJ15's jet of series 3 (125 m/s, 2,630 km wide at half its height) in place of the hexagon jet.
+#
+# `SATURN_DEEP_JET_FRACTION` weakens the deep wind under the hexagon jet alone: fully between 71° and
+# 79°N, and not at all south of 68° or north of 82°N, under the polar vortex.
+
+const profile = isempty(profile_file) ? nothing :
+    let rows = [parse.(Float64, split(line, ',')) for line in Iterators.drop(eachline(profile_file), 1)]
+        (φ = getindex.(rows, 1), u = getindex.(rows, 2))
+    end
+
+function profile_wind(φ)
+    n = clamp(searchsortedlast(profile.φ, φ), 1, length(profile.φ) - 1)
+    w = (φ - profile.φ[n]) / (profile.φ[n+1] - profile.φ[n])
+    return (1 - w) * profile.u[n] + w * profile.u[n+1]
+end
+
+under_jet(φ) = smoothstep((φ - 68) / 3) * smoothstep((82 - φ) / 3)
+deep_share(φ) = (1 + (deep_fraction - 1) * smoothstep((abs(φ) - 45) / 5)) * (1 + (deep_jet_fraction - 1) * under_jet(φ))
 
 const φ₁, φ₂ = channel ? (67.3, 87.3) : (-90.0, 90.0)
 const table_φ = range(φ₁, φ₂, length = 18001)
-const upper_table = cassini ? cassini_wind.(table_φ) : upper_wind.(table_φ)
+const upper_table = cassini ? (isnothing(profile) ? cassini_wind : profile_wind).(table_φ) : upper_wind.(table_φ)
 const lower_table = cassini ? deep_share.(table_φ) .* upper_table : lower_wind.(table_φ)
 
 @inline function interpolate_table(φ, table, φ₁, Δφ)
@@ -408,7 +430,8 @@ simulation.output_writers[:fields] = JLD2Writer(model, outputs; filename = prefi
                                                 overwrite_files = true)
 
 time_scale(τ) = isfinite(τ) ? "over $τ days" : "off"
-case = cassini ? @sprintf("Cassini winds over %.2g times those winds poleward of 50°", deep_fraction) :
+case = cassini ? @sprintf("%s winds over %.2g times those winds poleward of 50°, times %.2g under the hexagon jet",
+                          isnothing(profile) ? "Cassini" : basename(profile_file), deep_fraction, deep_jet_fraction) :
                  @sprintf("MJ15 series %d (U₀ = %.0f m/s, σ = %.0f km)", series, U₀, sqrt(U₀ / b₀) / 1e3)
 
 @info @sprintf("%s on %s: L_d = %.0f km, h₁/h₂ = %.2g, deep wind %s, relaxation of the upper %s wind %s and of the thickness %s, Δt = %.0f s, %d substeps",

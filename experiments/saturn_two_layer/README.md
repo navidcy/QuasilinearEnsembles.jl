@@ -117,6 +117,32 @@ With no deep wind poleward of 50° and the same L_d, the static stability is 0.3
 hexagon near the poles and 1.5 of it at low latitudes. That is still stable, so the two cases can be
 compared at the same L_d. At 1,300 km it would vanish at the poles.
 
+### MJ15's jet on the whole planet
+
+In MJ15 a jet that weakens with depth gives six sides, and the same kind of jet without that change gives a
+vortex street. This variant puts their series 3 jet (125 m s⁻¹, 2,630 km wide at half its height) in
+place of the hexagon jet, in both the initial and the target wind, and removes the deep wind under it:
+
+```sh
+SATURN_WINDS=cassini SATURN_PROFILE_FILE=experiments/saturn_two_layer/data/target_mj2015_hexagon.csv
+SATURN_DEEP_JET_FRACTION=0 SATURN_LD_KM=1100
+```
+
+- **Deep wind: none under the jet** (71° to 79°N). MJ15's own is westward there, about −20 m s⁻¹. With that,
+  linear theory gives growth of at most 0.13 per day at L_d = 1,100 km, hardly more than the damping for τ = 10 days.
+- **Deep wind elsewhere: equal to the wind above**, under the polar vortex too. MJ15 have no vortex. Without a deep
+  wind there, the stratification would vanish at the pole for L_d = 1,100 km.
+- **L_d = 1,100 km at the jet, as MJ15 quote.** The static stability is then 0.76 to 1.24 of its value at the
+  jet, so neither layer comes close to vanishing.
+- **Fastest-growing waves:** m = 10 to 13, at 0.3 per day without relaxation. m = 6 grows at 0.09 per day, just
+  below the damping for τ = 10 days. A hexagon would have to come from the nonlinear evolution of the shorter waves.
+- **The decagon jet is nearly stable at this L_d** (0.01 per day), so this run is only about the north.
+
+Tested for 4 days on CPU at 0.5° with τ = 10 days: the jets stay balanced, without grid-scale noise.
+
+It also differs from MJ15 in having two levels instead of 20, relaxation of winds and thickness over τ, and a
+sphere on which the jet's circle is 92,000 km around instead of 87,000 km. That favours an m about 6% higher.
+
 Tested so far:
 
 - **CPU, 0.5°, 3 days, winds and thickness relaxed over 10 days:** with and without the deep wind, the jets keep
