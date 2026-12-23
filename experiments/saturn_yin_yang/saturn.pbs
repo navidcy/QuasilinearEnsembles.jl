@@ -1,0 +1,42 @@
+#!/bin/bash
+# Saturn polygons on a Yin-Yang grid: one V100 on Gadi, then the analysis figures and the
+# sphere animation. Edit the project code and storage flags to match your allocation, and
+# instantiate the environment first (on copyq or a login node with network):
+#
+#   julia --project=experiments/saturn_yin_yang -e 'using Pkg; Pkg.instantiate()'
+#
+# Submit from the repository root:  qsub experiments/saturn_yin_yang/saturn.pbs
+#
+#PBS -P fy29
+#PBS -q gpuvolta
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=96GB
+#PBS -l jobfs=10GB
+#PBS -l walltime=06:00:00
+#PBS -l storage=gdata/v45+gdata/v46+scratch/v46
+#PBS -l wd
+#PBS -N saturn_yy
+#PBS -j oe
+
+set -euo pipefail
+module load cuda/12.6.2
+
+export JULIA_DEPOT_PATH=${JULIA_DEPOT_PATH:-/g/data/v45/nc3020/.julia}
+export JULIA_CUDA_USE_COMPAT=false
+JULIA=${JULIA:-"julia +1.13"}
+
+OUT=${SATURN_OUTDIR:-/scratch/$PROJECT/$USER/saturn_yin_yang}
+mkdir -p "$OUT"
+
+export SATURN_ARCH=GPU
+export SATURN_NPHI=${SATURN_NPHI:-360}            # 0.25° panels
+export SATURN_STOP_DAYS=${SATURN_STOP_DAYS:-300}
+export SATURN_OUTPUT_DAYS=${SATURN_OUTPUT_DAYS:-1}
+export SATURN_OUTPUT="$OUT/saturn_yin_yang_nphi${SATURN_NPHI}"
+
+ENV_DIR=experiments/saturn_yin_yang
+
+$JULIA --project=$ENV_DIR $ENV_DIR/saturn.jl
+$JULIA --project=$ENV_DIR $ENV_DIR/analyze.jl "$SATURN_OUTPUT.jld2"
+ANIMATE_FRAMES=${ANIMATE_FRAMES:-480} $JULIA -t 12 --project=$ENV_DIR $ENV_DIR/animate.jl "$SATURN_OUTPUT.jld2"
