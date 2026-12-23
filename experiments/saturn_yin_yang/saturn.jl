@@ -23,9 +23,10 @@
 # |---------------------|---------|----------------------------------------------------------|
 # | `SATURN_ARCH`       | `GPU`   | `GPU` or `CPU`                                            |
 # | `SATURN_NPHI`       | `360`   | cells in latitude per panel (panel is 3Nφ × Nφ; 360 → 0.25°) |
-# | `SATURN_PROFILE`    | `cassini` | `cassini` (observed Cassini ISS profile) or `idealised` (five jets) |
+# | `SATURN_PROFILE`    | `cassini` | `cassini` (observed Cassini ISS profile), `idealised` (five jets) or `file` |
+# | `SATURN_PROFILE_FILE` | | with `file`: CSV of planetocentric latitude (°) and u (m/s), e.g. `data/target_*.csv` |
 # | `SATURN_EQUATOR_CUTOFF` | `0` | if > 0, remove the wind equatorward of ± this latitude (degrees) |
-# | `SATURN_DEPTH_KM`   | `110` (`cassini`), `50` (`idealised`) | mean layer depth H in km |
+# | `SATURN_DEPTH_KM`   | `110` (`cassini`, `file`), `50` (`idealised`) | mean layer depth H in km |
 # | `SATURN_STOP_DAYS`  | `300`   | run length in Earth days                                  |
 # | `SATURN_OUTPUT_DAYS`| `1`     | output interval in Earth days                             |
 # | `SATURN_SEED`       | `1234`  | seed of the random initial perturbation                   |
@@ -52,9 +53,11 @@ getenv(name, default) = get(ENV, name, string(default))
 use_gpu    = getenv("SATURN_ARCH", "GPU") != "CPU"
 Nφ         = parse(Int,     getenv("SATURN_NPHI", 360))
 profile    = getenv("SATURN_PROFILE", "cassini")
-profile in ("cassini", "idealised") || error("SATURN_PROFILE must be \"cassini\" or \"idealised\"; got \"$profile\".")
+profile in ("cassini", "idealised", "file") || error("SATURN_PROFILE must be \"cassini\", \"idealised\" or \"file\"; got \"$profile\".")
+profile_file = getenv("SATURN_PROFILE_FILE", "")
+profile == "file" && !isfile(profile_file) && error("SATURN_PROFILE = file needs SATURN_PROFILE_FILE, a CSV of planetocentric latitude and u; got \"$profile_file\".")
 equator_cutoff = parse(Float64, getenv("SATURN_EQUATOR_CUTOFF", 0))
-H          = parse(Float64, getenv("SATURN_DEPTH_KM", profile == "cassini" ? 110 : 50)) * kilometers
+H          = parse(Float64, getenv("SATURN_DEPTH_KM", profile == "idealised" ? 50 : 110)) * kilometers
 stop_days  = parse(Float64, getenv("SATURN_STOP_DAYS", 300))
 out_days   = parse(Float64, getenv("SATURN_OUTPUT_DAYS", 1))
 seed       = parse(Int,     getenv("SATURN_SEED", 1234))
@@ -120,8 +123,13 @@ const g             = 10.44
 #   Rostami et al. 2017 fit), FWHM 2700 km for the decagon jet, and σ = 1300 km (assumed)
 #   for the southern polar jet. The polar vortices are u = U (r/r₀) exp[(1 - r²/r₀²)/2], with
 #   r the distance from the pole.
+#
+# * `file`: any target profile, read from `SATURN_PROFILE_FILE`, a CSV with a header line and
+#   columns planetocentric latitude (degrees, increasing, from -90 to 90) and u (m s⁻¹), and
+#   interpolated linearly. `make_targets.jl` writes such files, for example Cassini corrected
+#   for the eddies' effect on the mean jets, or with a narrower hexagon jet.
 
-planetocentric(φ_graphic) = atand((54364 / 60268)^2 * tand(φ_graphic))
+include("cassini_profile.jl") # `cassini_wind(φ)`, `smoothstep`, `planetocentric`
 
 gaussian_jet(φ; U, φ₀, σ) = U * exp(-(deg2rad(φ - φ₀) * saturn_radius)^2 / 2σ^2)
 
@@ -146,27 +154,22 @@ function idealised_wind(φ)
            gaussian_jet(φ; j.south_polar_jet...)
 end
 
-const cassini = let rows = [parse.(Float64, split(line, ',')) for line in eachline(joinpath(@__DIR__, "data", "contzonal.csv"))]
-    (φ = getindex.(rows, 1), u = getindex.(rows, 3))
-end
-
-function smoothed_cassini(φ; width = 0.5)
-    w = @. exp(-((cassini.φ - φ) / width)^2 / 2)
-    return sum(w .* cassini.u) / sum(w)
-end
-
-smoothstep(x) = (x = clamp(x, 0, 1); x^2 * (3 - 2x))
-
-function cassini_wind(φ)
-    φ_last = maximum(cassini.φ) # 82.9°N
-    w = smoothstep((φ - (φ_last - 1.4)) / 1.4) # 0 south of 81.5°N, 1 at 82.9°N
-    u = (1 - w) * smoothed_cassini(min(φ, φ_last)) + w * smoothed_cassini(-φ)
-    return u * smoothstep(90 - abs(φ)) # zero at the poles
-end
-
 equatorial_taper(φ) = equator_cutoff > 0 ? smoothstep((abs(φ) - equator_cutoff + 5) / 5) : 1.0
 
-observed_wind(φ) = profile == "cassini" ? cassini_wind(φ) * equatorial_taper(φ) : idealised_wind(φ)
+const file_profile = profile == "file" ?
+    let rows = [parse.(Float64, split(line, ',')[1:2]) for line in Iterators.drop(eachline(profile_file), 1)]
+        (φ = getindex.(rows, 1), u = getindex.(rows, 2))
+    end : nothing
+
+function file_wind(φ)
+    φs, us = file_profile.φ, file_profile.u
+    i = clamp(searchsortedlast(φs, φ), 1, length(φs) - 1)
+    w = clamp((φ - φs[i]) / (φs[i+1] - φs[i]), 0, 1)
+    return (1 - w) * us[i] + w * us[i+1]
+end
+
+observed_wind(φ) = profile == "cassini" ? cassini_wind(φ) * equatorial_taper(φ) :
+                   profile == "file"    ? file_wind(φ) * equatorial_taper(φ) : idealised_wind(φ)
 
 # The wind is tabulated every 0.02°, and the model (including the relaxation, on the GPU)
 # interpolates linearly in that table.
@@ -244,7 +247,7 @@ const phases = 2π .* rand(Xoshiro(seed), m_max, 2)
 
 function perturbation(λ, φ; amplitude = perturbation_rms)
     hemisphere = φ > 0 ? 1 : 2
-    taper = profile == "cassini" ? smoothstep((90 - abs(φ)) / 5) : sind(clamp(abs(φ) - 45, 0, 45) * 2)^2
+    taper = profile == "idealised" ? sind(clamp(abs(φ) - 45, 0, 45) * 2)^2 : smoothstep((90 - abs(φ)) / 5)
     waves = sum(cos(m * deg2rad(λ) + phases[m, hemisphere]) for m in 1:m_max)
     return amplitude * sqrt(2 / m_max) * taper * waves
 end

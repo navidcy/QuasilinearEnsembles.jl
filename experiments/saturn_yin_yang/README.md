@@ -52,6 +52,22 @@ without any wavenumber being imposed.
   | southern polar jet | 70.4°S (73.4°S PG) | 87 | σ = 1,300 km (assumed) | 87 ± 12 (review) |
   | south polar vortex | 87.5°S | 150 | peak 2.5° from the pole | ~150 (review) |
 
+## Target profiles from a file
+
+The Cassini profile is the observed, equilibrated wind, eddies included; relaxing toward it gives
+a mean jet weaker and wider than Cassini's. With `SATURN_PROFILE=file` and
+`SATURN_PROFILE_FILE=data/target_….csv` (planetocentric latitude, u) the model relaxes toward
+any other profile, with η̄ rebalanced to it. `make_targets.jl` writes:
+
+- `data/target_eddy_corrected.csv`: Cassini + (Cassini − ū), ū the mean over days 950–1000 of
+  the 1,000-day run with u, v and η relaxed over 10 days; the correction is smoothed over 0.75°
+  and applied poleward of ~25°. Hexagon jet 89.6 m s⁻¹, FWHM 2,660 km (Cassini: 81.6, 2,850 km).
+- `data/target_narrow_hexagon.csv`: the hexagon jet 30% narrower (FWHM 2,000 km), same peak.
+
+It also checks the layer depth (minimum 33 km for all three at H = 110 km) and gives the
+fastest-growing m of the linear problem (`LinearStability`): north m = 10 for Cassini and the
+eddy-corrected target, 13 for the narrow jet; south m = 17 for all three.
+
 ## Tilting the axis: is a pattern a grid imprint?
 
 The Yin-Yang grid has its own axis, and near the poles its panels and their overlap have a
