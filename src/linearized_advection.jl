@@ -12,16 +12,16 @@ import Oceananigans.Utils: getregion, _getregion
 """
     Linearized(scheme, background)
 
-Momentum advection linearised about the `background` velocities `U = (u, v, w)`.
-A model whose `momentum_advection` is `Linearized(scheme, U)`, and whose prognostic
-velocities are `u′`, advects momentum with
+Momentum advection linearised about the `background` velocities ``U = (u, v, w)``.
+A model whose `momentum_advection` is `Linearized(scheme, background)`, and whose prognostic
+velocities are ``u'``, advects momentum with
 
 ```math
-B(U, u′) + B(u′, U),
+B(U, u') + B(u', U),
 ```
 
-where `B(a, b)` is the advection of `b` by `a` given by `scheme`. This is computed as
-`N(U + u′) - N(U) - N(u′)`, with `N(a) = B(a, a)` the advection term of `scheme`. That
+where ``B(a, b)`` is the advection of ``b`` by ``a`` given by `scheme`. This is computed as
+``N(U + u') - N(U) - N(u')``, with ``N(a) = B(a, a)`` the advection term of `scheme`. That
 is exact when `scheme` is bilinear in the velocities, as it is for `VectorInvariant()`
 with its default (centred, energy-conserving) settings and for `Centered()` flux-form
 advection. For upwind or WENO schemes it is an approximation.

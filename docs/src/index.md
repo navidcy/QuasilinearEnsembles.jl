@@ -17,5 +17,5 @@ As ``N \to \infty`` this approaches the second-order cumulant closure (S3T/CE2).
 | M1 | linearised momentum advection | done |
 | M2 | stochastic forcing, lockstep ensemble model and eddy feedback | done |
 | M3 | `ZonalCutoff(K)` and `RotationalAverage(n)` (done); spectral S3T benchmark | in progress |
-| M4 | Yin-Yang support for all projections | planned |
+| M4 | Yin-Yang support for all projections | done |
 | M5 | Saturn's hexagon and decagon on GPUs | planned |

@@ -17,7 +17,7 @@ The flow is split by a projection `P` into a coherent part and eddies. The eddie
 | `ZonalCutoff(K)` | zonal wavenumbers \|m\| ≤ K (GQL) | M3 |
 | `RotationalAverage(n)` | wavenumbers m ∈ nℤ (n-gons) | M3 |
 
-Target grids are `LatitudeLongitudeGrid`, including polar caps, and `YinYangGrid`, on CPU and GPU.
+Target grids are `LatitudeLongitudeGrid`, including polar caps, and `YinYangGrid`, on CPU and GPU. On `YinYangGrid` the spatial projections work through a latitude–longitude remap, so they are exact only up to (second-order) interpolation error.
 
 ## Installation
 
@@ -33,11 +33,10 @@ Pkg.add(url="https://github.com/navidcy/QuasilinearEnsembles.jl")
 ```julia
 using Oceananigans, QuasilinearEnsembles
 
-grid = LatitudeLongitudeGrid(size=(64, 32, 1), longitude=(0, 360), latitude=(-80, 80),
-                             z=(-1, 0), topology=(Periodic, Bounded, Bounded))
+grid = YinYangGrid(size=(270, 90, 1), z=(-1, 0))    # covers the whole sphere, poles included
 
 f, Pf = CenterField(grid), CenterField(grid)
-set!(f, (λ, φ, z) -> cosd(5φ) + sind(6λ) * sind(2φ))
+set!(f, (λ, φ, z) -> cosd(12φ) + sind(6λ) * sind(8φ))
 
 project!(Pf, ZonalMean(), f)       # coherent part: the zonal mean
 complement!(f, ZonalMean(), Pf)    # eddies: f ← (I - P) f

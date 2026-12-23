@@ -2,9 +2,11 @@ using Oceananigans
 using Oceananigans.Advection: EnergyConserving
 using Oceananigans.BoundaryConditions: fill_halo_regions!
 using Oceananigans.MultiRegion: getregion, number_of_regions, MultiRegionGrids
+using Oceananigans.MultiRegion: latitude_longitude_grid, remap!, yin_yang_remapping
 using Oceananigans.Operators: δxᶜᶠᶜ, δyᶠᶜᶜ, Δxᶜᶠᶜ, Δyᶠᶜᶜ
 using Oceananigans.TimeSteppers: update_state!
 using QuasilinearEnsembles
+using QuasilinearEnsembles: LockstepUpdate
 using Test
 using Random
 
@@ -29,9 +31,20 @@ function set_streamfunction!(model, ψ_function)
     ψ = Field{Face, Face, Center}(grid)
     set!(ψ, ψ_function)
     fill_halo_regions!(ψ)
-    u = compute!(Field(KernelFunctionOperation{Face, Center, Center}(u_from_ψ, grid, ψ)))
-    v = compute!(Field(KernelFunctionOperation{Center, Face, Center}(v_from_ψ, grid, ψ)))
-    set!(model, u = u, v = v)
+    if grid isa MultiRegionGrids  # panel by panel: the difference is coordinate free
+        u, v = model.velocities
+        for r in 1:number_of_regions(grid)
+            panel, ψr = getregion(grid, r), getregion(ψ, r)  # CPU only: indexes arrays directly
+            Nx, Ny, _ = size(panel)
+            interior(getregion(u, r), :, :, 1) .= [u_from_ψ(i, j, 1, panel, ψr) for i in 1:Nx, j in 1:Ny]
+            interior(getregion(v, r), :, :, 1) .= [v_from_ψ(i, j, 1, panel, ψr) for i in 1:Nx, j in 1:Ny]
+        end
+        fill_halo_regions!((u, v))
+    else
+        u = compute!(Field(KernelFunctionOperation{Face, Center, Center}(u_from_ψ, grid, ψ)))
+        v = compute!(Field(KernelFunctionOperation{Center, Face, Center}(v_from_ψ, grid, ψ)))
+        set!(model, u = u, v = v)
+    end
     return model
 end
 
@@ -167,6 +180,72 @@ zonal_anomaly_size(f) = (x = Array(interior(f)); maximum(abs, x .- sum(x, dims =
         end
     end
 
+    @testset "LockstepUpdate skips the tendency computation" begin
+        model = ensemble_with_eddies(projection = ZonalMean())
+        member = model.members[1]
+        time_step!(model, 600)
+        G = member.timestepper.Gⁿ.u
+        G_before, u_before = Array(interior(G)), Array(interior(member.velocities.u))
+
+        time_step!(member, 600; callbacks = LockstepUpdate())
+        @test Array(interior(member.velocities.u)) != u_before
+        @test Array(interior(G)) == G_before
+
+        update_state!(member)
+        @test Array(interior(G)) != G_before
+    end
+
+    # The lockstep step with a full `update_state!` at the end of each model's own step.
+    function time_step_with_full_updates!(model, Δt)
+        model.clock.iteration == 0 && initialize_ensemble!(model)
+        for m in (model.members..., model.coherent)
+            time_step!(m, Δt)
+        end
+        if !isnothing(model.stochastic_forcing)
+            foreach(m -> apply_stochastic_forcing!(m, model.stochastic_forcing, Δt), model.members)
+        end
+        enforce_projection!(model)
+        compute_eddy_flux!(model)
+        foreach(update_state!, (model.coherent, model.members...))
+    end
+
+    @testset "LockstepUpdate does not change the results ($(nameof(typeof(grid))), $P, $(nameof(typeof(free_surface))))" for
+        (grid, P, free_surface) in
+            ((LatitudeLongitudeGrid(arch; size = (24, 12, 3), longitude = (0, 360), latitude = (-80, 80), z = (-1000, 0)),
+              ZonalMean(), SplitExplicitFreeSurface(substeps = 20)),
+             (YinYangGrid(arch; size = (48, 16, 3), z = (-1000, 0)), ZonalMean(), ExplicitFreeSurface(gravitational_acceleration = 1)))
+
+        # Several layers and a buoyancy tracer, so that the vertical velocity and tracers matter.
+        models = map((time_step!, time_step_with_full_updates!)) do step!
+            forcing = RingForcing(grid; forcing_wavenumber = 3, energy_injection_rate = 1e-5, rng = Random.Xoshiro(4))
+            model = EnsembleQLModel(grid; ensemble_size = 2, projection = P, stochastic_forcing = forcing,
+                                    free_surface, coriolis = HydrostaticSphericalCoriolis(),
+                                    buoyancy = BuoyancyTracer(), tracers = :b)
+            set!(model.coherent, u = (λ, φ, z) -> 10 * cosd(φ) * (1 + z / 1000), v = (λ, φ, z) -> 0,
+                                 b = (λ, φ, z) -> 1e-5 * z)
+            for (n, member) in enumerate(model.members)
+                set!(member, u = (λ, φ, z) -> cosd(φ)^3 * sind((1 + n) * λ) * cos(π * z / 1000), v = (λ, φ, z) -> 0,
+                             b = (λ, φ, z) -> 1e-4 * cosd(φ)^3 * cosd((1 + n) * λ))
+            end
+            for _ in 1:4
+                step!(model, 300)
+            end
+            model
+        end
+
+        @test max_abs(models[1].members[1].velocities.w) > 0
+        for (a, b) in zip((models[1].coherent, models[1].members...), (models[2].coherent, models[2].members...))
+            for (qa, qb) in ((a.velocities.u, b.velocities.u), (a.velocities.v, b.velocities.v),
+                             (a.velocities.w, b.velocities.w), (a.tracers.b, b.tracers.b),
+                             (a.free_surface.displacement, b.free_surface.displacement),
+                             (a.timestepper.Gⁿ.u, b.timestepper.Gⁿ.u))
+                @test all(isfinite, Iterators.flatten(region_arrays(qa)))
+                @test region_arrays(qa) == region_arrays(qb)
+            end
+        end
+        @test region_arrays(models[1].eddy_flux.u) == region_arrays(models[2].eddy_flux.u)
+    end
+
     @testset "Without eddies the coherent flow evolves on its own" begin
         model = EnsembleQLModel(latlon_grid(); ensemble_size = 2, model_kwargs...)
         set!(model.coherent, u = jet)
@@ -194,9 +273,27 @@ zonal_anomaly_size(f) = (x = Array(interior(f)); maximum(abs, x .- sum(x, dims =
         @test zonal_anomaly_size(model.coherent.velocities.u) ≤ 1e-12 * max_abs(model.coherent.velocities.u)
     end
 
+    @testset "YinYangGrid with ZonalMean" begin
+        grid = YinYangGrid(arch; size = (48, 16, 1), z = (-1, 0))
+        forcing = RingForcing(grid; forcing_wavenumber = 6, energy_injection_rate = 1e-6, rng = Random.Xoshiro(3))
+        model = EnsembleQLModel(grid; ensemble_size = 2, projection = ZonalMean(),
+                                stochastic_forcing = forcing, model_kwargs...)
+        set!(model.coherent, u = (λ, φ, z) -> 10 * cosd(φ), v = (λ, φ, z) -> 0)
+        for _ in 1:3
+            time_step!(model, 600)
+        end
+        @test max_abs(model.eddy_flux.u) > 0
+        @test all(isfinite, Iterators.flatten(region_arrays(model.coherent.velocities.u)))
+
+        # The members hold no zonal mean, up to the interpolation error of the projection.
+        u′, v′ = model.members[1].velocities
+        su, sv = similar(u′), similar(v′)
+        project_vector!(su, sv, ZonalMean(), u′, v′)
+        @test max_abs(su) < 0.1 * max_abs(u′)
+    end
+
     @testset "YinYangGrid with EnsembleMean" begin
         grid = YinYangGrid(arch; size = (48, 16, 1), z = (-1, 0))
-        @test_throws ArgumentError EnsembleQLModel(grid; ensemble_size = 2, model_kwargs...)
 
         forcing = RingForcing(grid; forcing_wavenumber = 6, energy_injection_rate = 1e-6, rng = Random.Xoshiro(2))
         model = EnsembleQLModel(grid; ensemble_size = 3, projection = EnsembleMean(),
@@ -213,5 +310,61 @@ zonal_anomaly_size(f) = (x = Array(interior(f)); maximum(abs, x .- sum(x, dims =
                      for r in 1:number_of_regions(grid)]
             @test maximum(maximum(abs, t) for t in total) ≤ 1e-12 * max_abs(model.members[1].velocities[name])
         end
+    end
+
+    @testset "A Yin-Yang run matches a lat-lon run in mid-latitudes" begin
+        # The eddy-driven change of the zonal-mean zonal flow, from the same initial jet and
+        # eddies, on a lat-lon grid (walls at ±80°) and on a Yin-Yang grid. Fields vanish
+        # poleward of 75°, so the walls play no role.
+        taper(φ) = abs(φ) < 75 ? cosd(90φ / 75)^2 : 0.0
+        ψ_jet(λ, φ, z) = -2e7 * taper(φ) * sind(2φ)
+        ψ_eddy(n) = (λ, φ, z) -> 2e6 * taper(φ) * sind((4 + n) * λ + 3φ + 40n) * cosd(φ)
+        latitudes = vcat(-60:2.5:-20, 20:2.5:60)
+
+        interpolate(x, y, t) = (j = searchsortedlast(x, t); w = (t - x[j]) / (x[j+1] - x[j]); (1 - w) * y[j] + w * y[j+1])
+
+        function eastward_zonal_mean(model)
+            grid, U = model.grid, model.coherent.velocities
+            if grid isa MultiRegionGrids
+                latlon = latitude_longitude_grid(grid; size = (4, 2) .* size(getregion(grid, 1), 2))
+                uₑ, vₑ = CenterField(latlon), CenterField(latlon)
+                remap!((uₑ, vₑ), (U.u, U.v), yin_yang_remapping(uₑ, (U.u, U.v)))
+                u, φ = Array(interior(uₑ))[:, :, 1], φnodes(latlon, Center(), Center(), Center())
+            else
+                u, φ = Array(interior(U.u))[:, :, 1], φnodes(grid, Center(), Center(), Center())
+            end
+            ū = vec(sum(u, dims = 1)) ./ size(u, 1)
+            return [interpolate(Array(φ), ū, t) for t in latitudes]
+        end
+
+        function eddy_driven_change(grid)
+            final = map((true, false)) do eddies
+                model = EnsembleQLModel(grid; ensemble_size = 2, projection = ZonalMean(),
+                                        momentum_advection = VectorInvariant(), model_kwargs...)
+                set_streamfunction!(model.coherent, ψ_jet)
+                eddies && for (n, member) in enumerate(model.members)
+                    set_streamfunction!(member, ψ_eddy(n))
+                end
+                initialize_ensemble!(model)
+                for _ in 1:40
+                    time_step!(model, 600)
+                end
+                eastward_zonal_mean(model)
+            end
+            return final[1] .- final[2]
+        end
+
+        rms(x) = sqrt(sum(abs2, x) / length(x))
+        errors = map(((96, 16), (192, 32))) do (Nλ, Nφ)
+            latlon = LatitudeLongitudeGrid(arch; size = (Nλ, Nλ ÷ 2, 1), longitude = (0, 360),
+                                           latitude = (-80, 80), z = (-1, 0))
+            yinyang = YinYangGrid(arch; size = (3Nφ, Nφ, 1), z = (-1, 0))
+            a, b = eddy_driven_change(latlon), eddy_driven_change(yinyang)
+            @test rms(a) > 0
+            rms(a .- b) / rms(a)
+        end
+        @info "Yin-Yang versus lat-lon: relative rms difference of the eddy-driven mean-flow change" errors
+        @test errors[2] < 0.15
+        @test errors[2] < errors[1] / 2
     end
 end

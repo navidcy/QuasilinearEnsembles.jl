@@ -27,24 +27,24 @@ end
 """
     AbstractProjection
 
-Supertype for projections `P` that define the coherent flow. Every projection
+Supertype for projections ``P`` that define the coherent flow. Every projection
 implements `project!(out, P, field)`, which writes `P(field)` into `out`. A projection
-must be idempotent, `P(P(f)) = P(f)`, and linear.
+must be idempotent, ``P(P(f)) = P(f)``, and linear.
 """
 abstract type AbstractProjection end
 
 """
-    EnsembleMean()
+$(TYPEDSIGNATURES)
 
 The coherent flow is the ensemble mean; no spatial projection is applied
-(`P = I` on a single field).
+(``P = I`` on a single field).
 """
 struct EnsembleMean <: AbstractProjection end
 
 """
-    ZonalMean()
+$(TYPEDSIGNATURES)
 
-The coherent flow is the zonal (first-dimension) average, `P f = (1/Lλ) ∫ f dλ`.
+The coherent flow is the zonal (first-dimension) average, ``P f = (1/L_λ) ∫ f \\, \\mathrm{d}λ``.
 Valid on grids whose first dimension is periodic in longitude, for example a
 `LatitudeLongitudeGrid` with `topology = (Periodic, Bounded, ...)`.
 """
@@ -81,14 +81,15 @@ function check_regular_zonal_spacing(grid::LatitudeLongitudeGrid)
 end
 
 """
-    ZonalCutoff(K)
+$(TYPEDSIGNATURES)
 
 Generalised quasilinear (GQL) projection: keep the zonal Fourier modes with
-`|m| ≤ K` and remove the rest. `ZonalCutoff(0)` is `ZonalMean()`.
+``|m| ≤ K`` and remove the rest. `ZonalCutoff(0)` is `ZonalMean()`.
 
-`m` counts wavelengths per zonal period of the domain, so on a global
+``m`` counts wavelengths per zonal period of the domain, so on a global
 `LatitudeLongitudeGrid` it is the usual zonal wavenumber. Requires a zonally periodic
-grid with uniform zonal spacing and `K < Nλ / 2`.
+grid with uniform zonal spacing and ``K < N_λ / 2``, with ``N_λ`` the number of
+cells in longitude.
 """
 struct ZonalCutoff <: AbstractProjection
     K :: Int
@@ -99,14 +100,20 @@ struct ZonalCutoff <: AbstractProjection
 end
 
 """
-    RotationalAverage(n)
+$(TYPEDSIGNATURES)
 
-Average over rotations by `2π/n` about the polar axis:
-`P f(λ) = (1/n) ∑_{q=0}^{n-1} f(λ + 2πq/n)`. This keeps the zonal wavenumbers
-`m ∈ nℤ`, so the coherent flow can carry an `n`-fold symmetric pattern such as
-Saturn's hexagon (`n = 6`). `RotationalAverage(1)` is the identity.
+Average over rotations by ``2π/n`` about the polar axis,
 
-Requires a zonally periodic grid with uniform zonal spacing and `Nλ` divisible by `n`.
+```math
+P f(λ) = \\frac{1}{n} \\sum_{q=0}^{n-1} f(λ + 2πq/n) .
+```
+
+This keeps the zonal wavenumbers ``m ∈ n\\mathbb{Z}``, so the coherent flow can carry an
+`n`-fold symmetric pattern such as Saturn's hexagon (``n = 6``). `RotationalAverage(1)` is
+the identity.
+
+Requires a zonally periodic grid with uniform zonal spacing, and the number of cells in
+longitude, ``N_λ``, divisible by `n`.
 """
 struct RotationalAverage <: AbstractProjection
     n :: Int
@@ -125,17 +132,20 @@ Base.show(io::IO, P::AbstractProjection) = print(io, summary(P))
 const SpatialProjection = Union{ZonalMean, ZonalCutoff, RotationalAverage}
 
 # One method per projection, to avoid ambiguities with the single-region methods.
+# Yin-Yang grids go through a latitude-longitude remap (see yin_yang_projections.jl).
 for Projection in (:ZonalMean, :ZonalCutoff, :RotationalAverage)
-    @eval project!(out::MultiRegionField, P::$Projection, field::MultiRegionField) =
-        throw(ArgumentError("$(summary(P)) is not yet supported on multi-region grids (e.g. YinYangGrid); " *
-                            "it needs a remap to a LatitudeLongitudeGrid (planned for M4)."))
+    @eval function project!(out::MultiRegionField, P::$Projection, field::MultiRegionField)
+        is_yin_yang(field.grid) ||
+            throw(ArgumentError("$(summary(P)) supports multi-region grids only of the Yin-Yang kind."))
+        return project_yin_yang_scalar!(out, P, field)
+    end
 end
 
 """
-    zonal_fourier_basis(Nλ, K, FT)
+$(TypedMethodSignatures(defaults = true))
 
-Orthonormal (in the discrete sum over `i`) basis of the zonal modes `|m| ≤ K` on `Nλ`
-equally spaced points, as the columns of an `Nλ × (2K + 1)` matrix. The span does not
+Orthonormal (in the discrete sum over `i`) basis of the zonal modes ``|m| ≤ K`` on `Nλ`
+equally spaced points, as the columns of an ``N_λ × (2K + 1)`` matrix. The span does not
 depend on where the points sit, so the same basis serves cell centres and faces.
 """
 function zonal_fourier_basis(Nλ, K, FT=Float64)
@@ -181,10 +191,10 @@ function project!(out::AbstractField, P::RotationalAverage, field::AbstractField
 end
 
 """
-    complement!(field, P::AbstractProjection, scratch)
+$(TYPEDSIGNATURES)
 
-Remove the coherent part in place: `field ← (I - P) field`. `scratch` is a field
-with the same location as `field`, used to hold `P(field)`.
+Remove the coherent part in place, ``f ← (I - P) f`` with ``f`` the `field`. `scratch` is a
+field with the same location as `field`, used to hold `P(field)`.
 """
 function complement!(field::AbstractField, P::AbstractProjection, scratch::AbstractField)
     project!(scratch, P, field)

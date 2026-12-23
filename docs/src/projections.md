@@ -35,7 +35,7 @@ maximum(abs, interior(Pf))  # no zonal mean left
 
 ## Non-zonal coherent flows
 
-[`ZonalCutoff`](@ref)`(K)` keeps the zonal wavenumbers ``|m| \le K``. This is the generalised quasilinear (GQL) split of [Marston2016](@citet): the coherent flow keeps its own nonlinear interactions, and the high-``m`` eddies interact only with it. `ZonalCutoff(0)` is `ZonalMean()`.
+[`ZonalCutoff`](@ref)`(K)` keeps the zonal wavenumbers ``|m| \le K``. This is the projected split introduced by [Constantinou2016](@citet) and called generalised quasilinear (GQL) by [Marston2016](@citet): the coherent flow keeps its own nonlinear interactions, and the high-``m`` eddies interact only with it. `ZonalCutoff(0)` is `ZonalMean()`.
 
 [`RotationalAverage`](@ref)`(n)` averages over rotations by ``2\pi/n`` about the polar axis,
 
@@ -65,4 +65,20 @@ rotational_error = maximum(abs, interior(g) .- interior(Pf))
 
 ## Yin-Yang grids
 
-`EnsembleMean` works on any grid, including `YinYangGrid`. The spatial projections (`ZonalMean`, `ZonalCutoff`, `RotationalAverage`) need a remap to a latitude–longitude grid on Yin-Yang grids, which is planned for M4. Until then they throw an `ArgumentError`.
+`EnsembleMean` works on any grid. On a `YinYangGrid` the spatial projections (`ZonalMean`, `ZonalCutoff`, `RotationalAverage`) go through a global latitude–longitude grid:
+
+1. the field is remapped from the two panels onto the latitude–longitude grid with Oceananigans' Yin-Yang remapping (each node is interpolated from the panel that owns it);
+2. the projection acts on the rows of that grid, exactly as above;
+3. the result is interpolated bilinearly back onto the nodes of each panel.
+
+Horizontal velocities are projected as vectors with [`project_vector!`](@ref): their eastward and northward components are projected, and the result is rotated back into each panel's basis. (The panel components of a vector are not scalars: in the Yang panel a zonal flow has both components.)
+
+On Yin-Yang grids the projections are therefore exact only up to interpolation error, which is second order in the grid spacing. For smooth fields at ``N_\varphi = 16`` and ``32`` cells per panel in latitude the tests measure:
+
+| Projection | error at 16 | error at 32 | ``\|P(Pf) - Pf\|`` at 16 | at 32 |
+|---|---|---|---|---|
+| `ZonalMean()` | 2.4e-3 | 6.0e-4 | 1.5e-3 | 3.8e-4 |
+| `ZonalCutoff(3)` | 1.2e-2 | 3.4e-3 | 6.5e-3 | 1.9e-3 |
+| `RotationalAverage(6)` | 4.2e-2 | 1.2e-2 | 3.1e-2 | 7.3e-3 |
+
+for a field of order one. The test fields carry ``\cos^m\varphi`` with each zonal wavenumber ``m``, as smooth fields on the sphere do; fields that are not smooth at the poles converge more slowly there.

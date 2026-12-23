@@ -1,10 +1,13 @@
 using KernelAbstractions: @kernel, @index
-using Oceananigans: prognostic_fields
+using Oceananigans: fields, prognostic_fields
+using Oceananigans.Grids: surface_kernel_parameters
+using Oceananigans.ImmersedBoundaries: mask_immersed_field!
 using Oceananigans.Models: AbstractModel
+using Oceananigans.Models.HydrostaticFreeSurfaceModels: update_vertical_velocities!
 using Oceananigans.Operators: Vᶠᶜᶜ, Vᶜᶠᶜ
-using Oceananigans.TimeSteppers: update_state!
-using Oceananigans.Utils: launch!
-import Oceananigans.TimeSteppers: time_step!
+using Oceananigans.TimeSteppers: QuasiAdamsBashforth2TimeStepper
+using Oceananigans.Utils: @apply_regionally, launch!
+import Oceananigans.TimeSteppers: time_step!, update_state!
 
 #####
 ##### A field used as a (discrete-form) forcing, with multi-region support
@@ -33,7 +36,7 @@ Adapt.adapt_structure(to, f::FieldForcing) = FieldForcing(adapt(to, f.field))
 """
     EnsembleQLModel
 
-A coherent flow and an ensemble of `N` eddy members, stepped in lockstep. See
+A coherent flow and an ensemble of ``N`` eddy members, stepped in lockstep. See
 the constructor `EnsembleQLModel(grid; ...)`.
 """
 struct EnsembleQLModel{C, M, P, E, S, F} <: AbstractModel{Nothing, Nothing}
@@ -46,30 +49,34 @@ struct EnsembleQLModel{C, M, P, E, S, F} <: AbstractModel{Nothing, Nothing}
 end
 
 """
-    EnsembleQLModel(grid; ensemble_size,
-                    projection = ZonalMean(),
-                    momentum_advection = VectorInvariant(),
-                    stochastic_forcing = nothing,
-                    model_kwargs...)
+$(TypedMethodSignatures(defaults = true))
 
 Ensemble quasilinear model. It holds
 
-- `coherent`: a `HydrostaticFreeSurfaceModel` for the coherent flow `P q`, forced by the
-  eddy flux `-P⟨N(u′)⟩`;
+- `coherent`: a `HydrostaticFreeSurfaceModel` for the coherent flow ``P q``, forced by the
+  eddy flux ``-P⟨N(u')⟩``;
 - `members`: `ensemble_size` `HydrostaticFreeSurfaceModel`s for the eddies, each with
   `Linearized(momentum_advection, coherent.velocities)`.
 
-`model_kwargs` (for example `coriolis`, `free_surface`, `closure`, `buoyancy`, `tracers`)
-are passed to every model. `stochastic_forcing` is a [`RingForcing`](@ref) or `nothing`;
-each member receives an independent realisation every time step.
+Keyword arguments
+=================
+
+- `ensemble_size` (required): the number of eddy members.
+- `projection`: the [`AbstractProjection`](@ref) that defines the coherent flow.
+- `momentum_advection`: the momentum advection scheme.
+- `stochastic_forcing`: a [`RingForcing`](@ref) or `nothing`. Each member receives an
+  independent realisation every time step.
+- `model_kwargs` (for example `coriolis`, `free_surface`, `closure`, `buoyancy`, `tracers`) are
+  passed to every model.
 
 Each `time_step!` advances every model, adds the stochastic forcing to the
-members, removes the coherent part from the members (`(I - P)`, or the ensemble mean for
+members, removes the coherent part from the members (``I - P``, or the ensemble mean for
 `EnsembleMean()`), projects the coherent flow, recomputes the eddy flux, and updates the
 tendencies of every model so they are consistent with the new state.
 
-With the default `QuasiAdamsBashforth2` time stepper this calls `update_state!` twice per
-model per step (once inside each model's own `time_step!`).
+Each model computes its tendencies once per step, at the end of the ensemble's step: the update
+at the end of each model's own `time_step!` is replaced by a cheaper one
+(see [`LockstepUpdate`](@ref QuasilinearEnsembles.LockstepUpdate)).
 """
 function EnsembleQLModel(grid; ensemble_size,
                          projection = ZonalMean(),
@@ -83,8 +90,8 @@ function EnsembleQLModel(grid; ensemble_size,
     projection isa EnsembleMean && ensemble_size < 2 &&
         throw(ArgumentError("EnsembleMean needs ensemble_size ≥ 2: a single member equals its own mean."))
 
-    projection isa SpatialProjection && grid isa MultiRegionGrids &&
-        throw(ArgumentError("$(summary(projection)) is not yet supported on multi-region grids (e.g. YinYangGrid); use EnsembleMean()."))
+    projection isa SpatialProjection && grid isa MultiRegionGrids && !is_yin_yang(grid) &&
+        throw(ArgumentError("$(summary(projection)) supports multi-region grids only of the Yin-Yang kind."))
 
     eddy_flux = (u = XFaceField(grid), v = YFaceField(grid))
     forcing = (u = FieldForcing(eddy_flux.u), v = FieldForcing(eddy_flux.v))
@@ -125,10 +132,10 @@ Base.getproperty(model::EnsembleQLModel, name::Symbol) =
 #####
 
 """
-    enforce_projection!(model::EnsembleQLModel)
+$(TYPEDSIGNATURES)
 
-Project the coherent flow, `q ← P q`, and remove the coherent part from every member,
-`q′ ← (I - P) q′`. For `EnsembleMean()` the members have their ensemble mean removed.
+Project the coherent flow, ``q ← P q``, and remove the coherent part from every member,
+``q' ← (I - P) q'``. For `EnsembleMean()` the members have their ensemble mean removed.
 """
 function enforce_projection!(model::EnsembleQLModel)
     P = model.projection
@@ -139,18 +146,30 @@ end
 
 project_coherent!(model, ::EnsembleMean) = nothing
 
+# The horizontal velocities are projected together, as a vector (see `project_vector!`);
+# every other prognostic field is projected as a scalar.
+scalar_names(fields) = filter(name -> name ∉ (:u, :v), keys(fields))
+
 function project_coherent!(model, P)
-    for (name, q) in pairs(prognostic_fields(model.coherent))
-        s = model.scratch[name]
-        project!(s, P, q)
-        copy_data!(q, s)
+    fields, scratch = prognostic_fields(model.coherent), model.scratch
+    project_vector!(scratch.u, scratch.v, P, fields.u, fields.v)
+    copy_data!(fields.u, scratch.u)
+    copy_data!(fields.v, scratch.v)
+    for name in scalar_names(fields)
+        project!(scratch[name], P, fields[name])
+        copy_data!(fields[name], scratch[name])
     end
     return nothing
 end
 
 function complement_members!(model, P)
-    for member in model.members, (name, q′) in pairs(prognostic_fields(member))
-        complement!(q′, P, model.scratch[name])
+    scratch = model.scratch
+    for member in model.members
+        fields = prognostic_fields(member)
+        complement_vector!(fields.u, fields.v, P, scratch.u, scratch.v)
+        for name in scalar_names(fields)
+            complement!(fields[name], P, scratch[name])
+        end
     end
     return nothing
 end
@@ -184,7 +203,7 @@ end
 #####
 
 """
-    launch_regions!(kernel!, grid, args...)
+$(TYPEDSIGNATURES)
 
 Launch `kernel!(args...)` over the interior of `grid`, once per region on a multi-region
 grid. `args` that are the grid itself are replaced by the regional grid.
@@ -214,10 +233,10 @@ end
 end
 
 """
-    compute_eddy_flux!(model::EnsembleQLModel)
+$(TYPEDSIGNATURES)
 
-Compute the eddy forcing of the coherent flow, `-P⟨N(u′)⟩`, where `N(u′)` is the
-momentum advection of each member by itself and `⟨⋅⟩` is the ensemble average.
+Compute the eddy forcing of the coherent flow, ``-P⟨N(u')⟩``, where ``N(u')`` is the
+momentum advection of each member by itself and ``⟨⋅⟩`` is the ensemble average.
 """
 function compute_eddy_flux!(model::EnsembleQLModel)
     Fu, Fv = model.eddy_flux
@@ -239,12 +258,10 @@ end
 project_eddy_flux!(model, ::EnsembleMean) = nothing
 
 function project_eddy_flux!(model, P)
-    for name in (:u, :v)
-        F = model.eddy_flux[name]
-        s = model.scratch[name]
-        project!(s, P, F)
-        copy_data!(F, s)
-    end
+    F, scratch = model.eddy_flux, model.scratch
+    project_vector!(scratch.u, scratch.v, P, F.u, F.v)
+    copy_data!(F.u, scratch.u)
+    copy_data!(F.v, scratch.v)
     return nothing
 end
 
@@ -252,8 +269,53 @@ end
 ##### Time stepping
 #####
 
+# NOTE: `LockstepUpdate` and its `update_state!` method work around the lack of a hook in
+# Oceananigans to skip the `update_state!` at the end of `time_step!`. If they turn out
+# useful, move them to Oceananigans, for example as a keyword argument
+# `time_step!(model, Δt; update_state = false)`, and delete them here.
+# See https://github.com/navidcy/QuasilinearEnsembles.jl/issues/9.
+
 """
-    initialize_ensemble!(model::EnsembleQLModel)
+    LockstepUpdate()
+
+Pass as the `callbacks` of a model's `time_step!` to leave out the tendency computation at the
+end of the step. `time_step!` hands its `callbacks` on to `update_state!`, so the choice is made
+by dispatch. It is an empty collection of callbacks.
+
+Use it only when `update_state!(model)` is called before the model's next step, as
+`time_step!(::EnsembleQLModel, Δt)` does. Otherwise the next step uses old tendencies.
+"""
+struct LockstepUpdate end
+
+Base.iterate(::LockstepUpdate, state = nothing) = nothing
+
+"""
+$(TYPEDSIGNATURES)
+
+Update only what the ensemble needs between a model's own step and the full `update_state!`
+that ends the ensemble's step: the tracer halos, which the Yin-Yang projections read, and the
+vertical velocity, which the eddy flux reads. Tendencies, pressure and closure fields keep
+their old values.
+
+Before the first step this is a full `update_state!`, because `time_step!` has then just
+reconciled the free surface and the vertical coordinate with the velocities.
+"""
+function update_state!(model::HydrostaticFreeSurfaceModel{<:QuasiAdamsBashforth2TimeStepper}, ::LockstepUpdate)
+    model.clock.iteration == 0 && return update_state!(model)
+
+    grid = model.grid
+    @apply_regionally mask_immersed_field!(model.tracers)
+    fill_halo_regions!(model.tracers, model.clock, fields(model))
+    @apply_regionally begin
+        surface_params = surface_kernel_parameters(grid)
+        update_vertical_velocities!(model.velocities, grid, model, parameters=surface_params)
+    end
+
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
 
 Enforce the projection, compute the eddy flux and update every model's state. Called
 automatically on the first time step; call it yourself after `set!`ting the models
@@ -268,9 +330,10 @@ function initialize_ensemble!(model::EnsembleQLModel)
 end
 
 """
-    time_step!(model::EnsembleQLModel, Δt; euler = false)
+$(TypedMethodSignatures(defaults = true))
 
-Advance the coherent flow and every member by `Δt` in lockstep.
+Advance the coherent flow and every member by `Δt` in lockstep. With `euler = true` the step
+is a forward Euler step. `callbacks` are passed to the coherent model's `update_state!`.
 """
 function time_step!(model::EnsembleQLModel, Δt; callbacks = [], euler = false)
     model.clock.iteration == 0 && initialize_ensemble!(model)
@@ -278,9 +341,9 @@ function time_step!(model::EnsembleQLModel, Δt; callbacks = [], euler = false)
     # Members first: on their first step they update their state, which must see the
     # coherent flow at the old time.
     for member in model.members
-        time_step!(member, Δt; euler)
+        time_step!(member, Δt; euler, callbacks = LockstepUpdate())
     end
-    time_step!(model.coherent, Δt; euler)
+    time_step!(model.coherent, Δt; euler, callbacks = LockstepUpdate())
 
     forcing = model.stochastic_forcing
     if !isnothing(forcing)
@@ -292,8 +355,8 @@ function time_step!(model::EnsembleQLModel, Δt; callbacks = [], euler = false)
     enforce_projection!(model)
     compute_eddy_flux!(model)
 
-    # Recompute the tendencies with the coherent flow, the eddy flux and the members
-    # all at the new time.
+    # Compute the tendencies, once per model, with the coherent flow, the eddy flux and
+    # the members all at the new time.
     update_state!(model.coherent, callbacks)
     for member in model.members
         update_state!(member)
@@ -322,7 +385,7 @@ end
 volume_sum(op) = sum(interior(compute!(Field(op))))
 
 """
-    advective_energy_transfer(model::EnsembleQLModel)
+$(TYPEDSIGNATURES)
 
 Return `(coherent, eddies)`: the rates at which momentum advection changes the kinetic
 energy of the coherent flow and the ensemble-mean kinetic energy of the eddies,
