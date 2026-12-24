@@ -20,14 +20,16 @@
 # | `SATURN_WINDS`        | `mj15`    | `mj15` (one jet) or `cassini` (the observed winds, on `yinyang`) |
 # | `SATURN_DEEP_FRACTION` | `1`      | for `cassini`: deep wind over cloud-level wind poleward of 50°; `0` is no deep wind there |
 # | `SATURN_DEEP_JET_FRACTION` | `1`  | for `cassini`: the same under the hexagon jet only (71°–79°N), on top of the above |
-# | `SATURN_DEEP_JET_WIND` | `fraction` | for `cassini`: `fraction`, or `mj15` for MJ15's westward deep wind under the hexagon jet |
+# | `SATURN_DEEP_JET_WIND` | `fraction` | for `cassini`: `fraction`, `mj15` for MJ15's westward deep wind under the hexagon jet, or a uniform speed there (m s⁻¹) |
+# | `SATURN_POLAR_VORTEX` | `true`    | for `cassini`: `false` removes the northern polar vortex at both levels |
 # | `SATURN_PROFILE_FILE` |           | for `cassini`: another wind, from a CSV file of planetocentric latitude (-90 to 90) and u |
 # | `SATURN_GRID`         | `channel` | `channel` (67.3°–87.3°N, as MJ15) or `yinyang` (whole sphere; always for `cassini`) |
 # | `SATURN_NLAMBDA`, `SATURN_NPHI` | `256`, `64` | channel cells in longitude and latitude (0.31°)  |
 # | `SATURN_NPHI`         | `360`     | for `yinyang`: cells per panel in latitude (0.25°)           |
 # | `SATURN_SERIES`       | `3`       | MJ15's jet: `1` deep, `2` zero deep wind, `3` westward deep wind |
-# | `SATURN_JET_SPEED`    | by series | U₀ (m s⁻¹)                                                   |
-# | `SATURN_JET_CURVATURE`| by series | b (10⁻¹¹ m⁻¹ s⁻¹)                                            |
+# | `SATURN_JET_SPEED`    | by series | U₀ (m s⁻¹); for `cassini`, needs `SATURN_PROFILE_FILE` with MJ15's jet |
+# | `SATURN_JET_CURVATURE`| by series | b (10⁻¹¹ m⁻¹ s⁻¹); the same                                  |
+# | `SATURN_JET_SHIFT`    | `0`       | for `cassini`: poleward shift of that jet (degrees)          |
 # | `SATURN_LD_KM`        | `1100`; `1600` for `cassini` | deformation radius of the upper layer at the (hexagon) jet (km) |
 # | `SATURN_THICKNESS_RATIO` | `0.01` | h₁/h₂, upper over lower layer thickness                      |
 # | `SATURN_DEEP_DAYS`    | `1`       | relaxation time of the lower layer to its wind (`Inf`: free) |
@@ -35,6 +37,8 @@
 # | `SATURN_RELAX_H_DAYS` | as `SATURN_RELAX_DAYS` | relaxation time of the layer thickness (`Inf`: winds only) |
 # | `SATURN_RELAX`        | `mean`    | relax the zonal `mean` or the `full` fields (default `full` for `yinyang`) |
 # | `SATURN_NOISE`        | `0.01`    | perturbation, as a fraction of the jet's pressure drop       |
+# | `SATURN_START_WAVE`   | `0`       | for `cassini`: start from a hexagon jet that meanders with this wavenumber (`0`: a zonal jet) |
+# | `SATURN_START_MEANDER` | `0.5`    | amplitude of that meander (degrees of latitude)              |
 # | `SATURN_SEED`         | `1234`    | seed of the perturbation's phases                            |
 # | `SATURN_STOP_DAYS`    | `500`     | run length (days)                                            |
 # | `SATURN_OUTPUT_DAYS`  | `2`       | output interval (days)                                       |
@@ -60,12 +64,21 @@ cassini    = winds == "cassini"
 deep_fraction = getfloat("SATURN_DEEP_FRACTION", 1)
 deep_jet_fraction = getfloat("SATURN_DEEP_JET_FRACTION", 1)
 deep_jet_wind = getenv("SATURN_DEEP_JET_WIND", "fraction")
-deep_jet_wind in ("fraction", "mj15") || error("SATURN_DEEP_JET_WIND must be \"fraction\" or \"mj15\"; got \"$deep_jet_wind\".")
+deep_jet_wind in ("fraction", "mj15") || !isnothing(tryparse(Float64, deep_jet_wind)) ||
+    error("SATURN_DEEP_JET_WIND must be \"fraction\", \"mj15\" or a speed; got \"$deep_jet_wind\".")
+polar_vortex = parse(Bool, getenv("SATURN_POLAR_VORTEX", true))
+jet_shift    = getfloat("SATURN_JET_SHIFT", 0)
+start_wave   = parse(Int, getenv("SATURN_START_WAVE", 0))
+start_meander = getfloat("SATURN_START_MEANDER", 0.5)
 profile_file = getenv("SATURN_PROFILE_FILE", "")
 grid_kind  = getenv("SATURN_GRID", cassini ? "yinyang" : "channel")
 grid_kind in ("channel", "yinyang") || error("SATURN_GRID must be \"channel\" or \"yinyang\"; got \"$grid_kind\".")
 channel    = grid_kind == "channel"
 cassini && channel && error("SATURN_WINDS=cassini needs SATURN_GRID=yinyang.")
+cassini || (polar_vortex && jet_shift == 0 && start_wave == 0) ||
+    error("SATURN_POLAR_VORTEX, SATURN_JET_SHIFT and SATURN_START_WAVE need SATURN_WINDS=cassini.")
+cassini && isempty(profile_file) && any(name -> haskey(ENV, name), ("SATURN_JET_SPEED", "SATURN_JET_CURVATURE", "SATURN_JET_SHIFT")) &&
+    error("With SATURN_WINDS=cassini, the jet can be changed only in a SATURN_PROFILE_FILE that has MJ15's jet.")
 Nλ         = parse(Int, getenv("SATURN_NLAMBDA", 256))
 Nφ         = parse(Int, getenv("SATURN_NPHI", channel ? 64 : 360))
 series     = parse(Int, getenv("SATURN_SERIES", 3))
@@ -100,7 +113,7 @@ const polar_radius      = 54364kilometers
 const radius = cassini ? 58232kilometers : equatorial_radius^2 / polar_radius
 const Ω = 2π / (10hours + 39minutes + 22.4seconds)
 const g = 10.44
-const φ_jet = cassini ? 75.5 : 78.3
+const φ_jet = cassini ? 75.5 + jet_shift : 78.3
 
 # ## The winds
 #
@@ -171,18 +184,36 @@ function profile_wind(φ)
     return (1 - w) * profile.u[n] + w * profile.u[n+1]
 end
 
-under_jet(φ) = smoothstep((φ - 68) / 3) * smoothstep((82 - φ) / 3)
+# In that file, `SATURN_JET_SPEED`, `SATURN_JET_CURVATURE` and `SATURN_JET_SHIFT` replace MJ15's jet (125 m/s,
+# b = 10 × 10⁻¹¹ m⁻¹ s⁻¹, centred on 75.43°N) with another Gaussian one. `SATURN_POLAR_VORTEX=false` tapers the
+# wind to zero between 78.2° and 79.7°N, around its minimum between the jet and the vortex.
+
+gaussian_jet(φ, U, b, φ₀) = U * exp(-b * (radius * deg2rad(φ - φ₀))^2 / 2U)
+new_jet(φ) = gaussian_jet(φ, U₀, b₀, 75.43 + jet_shift)
+file_jet(φ) = gaussian_jet(φ, 125, 10e-11, 75.43)
+
+function cloud_wind(φ)
+    isnothing(profile) && return without_vortex(φ, cassini_wind(φ))
+    return without_vortex(φ, profile_wind(φ) - file_jet(φ)) + new_jet(φ)
+end
+
+without_vortex(φ, u) = polar_vortex ? u : u * (1 - smoothstep((φ - 78.2) / 1.5))
+
+# The latitudes under the jet move with it.
+
+under_jet(φ) = smoothstep((φ - jet_shift - 68) / 3) * smoothstep((82 + jet_shift - φ) / 3)
 planetographic(φ) = atand((equatorial_radius / polar_radius)^2 * tand(φ))
 
 function deep_wind(φ, u)
     deep = u * (1 + (deep_fraction - 1) * smoothstep((abs(φ) - 45) / 5))
-    under_the_jet = deep_jet_wind == "mj15" ? mj15_deep_wind(planetographic(φ)) : deep_jet_fraction * deep
+    under_the_jet = deep_jet_wind == "mj15" ? mj15_deep_wind(planetographic(φ)) :
+                    deep_jet_wind == "fraction" ? deep_jet_fraction * deep : parse(Float64, deep_jet_wind)
     return deep + under_jet(φ) * (under_the_jet - deep)
 end
 
 const φ₁, φ₂ = channel ? (67.3, 87.3) : (-90.0, 90.0)
 const table_φ = range(φ₁, φ₂, length = 18001)
-const upper_table = cassini ? (isnothing(profile) ? cassini_wind : profile_wind).(table_φ) : upper_wind.(table_φ)
+const upper_table = cassini ? cloud_wind.(table_φ) : upper_wind.(table_φ)
 const lower_table = cassini ? deep_wind.(table_φ, upper_table) : lower_wind.(table_φ)
 
 @inline function interpolate_table(φ, table, φ₁, Δφ)
@@ -260,6 +291,19 @@ initial_b(λ, φ, z) = z > -h₁ ? tabulated(φ, upper_b_table) + h₂ / d * per
                                tabulated(φ, lower_b_table) + h₁ / d * perturbation(λ, φ)
 initial_η(λ, φ, z) = (tabulated(φ, p₁_table) + h₂ / d * h₁ * mean_b_anomaly(φ) / 2) / g
 initial_u(λ, φ, z) = tabulated(φ, z < -h₁ ? lower_table : upper_table)
+
+# `SATURN_START_WAVE` starts instead from a finite wave on the hexagon jet: the upper layer's pressure and
+# zonal wind are those of the latitude φ - ε cos mλ, with b and η in balance with them and v from geostrophy.
+# This displaces the streamlines by ε, which falls to zero away from the jet. The winds and thickness are still
+# relaxed to the zonal state.
+
+meander(φ) = start_meander * under_jet(φ)
+displaced(λ, φ) = φ - meander(φ) * cosd(start_wave * λ)
+wave_p(λ, φ) = tabulated(displaced(λ, φ), p₁_table) - tabulated(φ, p₁_table)
+wave_u(λ, φ, z) = initial_u(λ, z < -h₁ ? φ : displaced(λ, φ), z)
+wave_v(λ, φ, z) = z < -h₁ ? 0.0 : - wave_u(λ, φ, z) * start_wave * deg2rad(meander(φ)) * sind(start_wave * λ) / max(cosd(φ), 1e-3)
+wave_b(λ, φ, z) = initial_b(λ, φ, z) + (z < -h₁ ? h₁ : h₂) / d^2 * wave_p(λ, φ)
+wave_η(λ, φ, z) = initial_η(λ, φ, z) + (1 + h₁ * h₂ / 2d^2) * wave_p(λ, φ) / g
 
 # The static stability varies with latitude, like the thickness of a layer, and must stay positive.
 
@@ -420,6 +464,8 @@ if relax_kind == "mean"
     add_callback!(simulation, update_departures!, IterationInterval(10))
 end
 
+start_wave > 0 && set!(model, u = wave_u, v = wave_v, b = wave_b, η = wave_η) # after the zonal means of the zonal state
+
 # The stratification b₁ - b₂ must stay positive. Where it does not, the layers overturn at the grid
 # scale and the run can no longer be trusted, so its minimum is logged (relative to Δb).
 
@@ -467,7 +513,11 @@ simulation.output_writers[:fields] = JLD2Writer(model, outputs; filename = prefi
 time_scale(τ) = isfinite(τ) ? "over $τ days" : "off"
 case = cassini ? @sprintf("%s winds over %.2g times those winds poleward of 50°, %s under the hexagon jet",
                           isnothing(profile) ? "Cassini" : basename(profile_file), deep_fraction,
-                          deep_jet_wind == "mj15" ? "MJ15's westward wind" : @sprintf("times %.2g", deep_jet_fraction)) :
+                          deep_jet_wind == "mj15" ? "MJ15's westward wind" :
+                          deep_jet_wind == "fraction" ? @sprintf("times %.2g", deep_jet_fraction) : "$deep_jet_wind m/s") *
+                 (isnothing(profile) ? "" : @sprintf(", jet of %.0f m/s and σ = %.0f km at %.1f°N", U₀, sqrt(U₀ / b₀) / 1e3, φ_jet)) *
+                 (polar_vortex ? "" : ", no northern polar vortex") *
+                 (start_wave == 0 ? "" : ", starting from m = $start_wave with a meander of $(start_meander)°") :
                  @sprintf("MJ15 series %d (U₀ = %.0f m/s, σ = %.0f km)", series, U₀, sqrt(U₀ / b₀) / 1e3)
 
 @info @sprintf("%s on %s: L_d = %.0f km, h₁/h₂ = %.2g, deep wind %s, relaxation of the upper %s wind %s and of the thickness %s, Δt = %.0f s, %d substeps",

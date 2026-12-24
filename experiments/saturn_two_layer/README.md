@@ -179,6 +179,21 @@ Tested for 4 days on CPU at 0.5°: the least static stability stays at 0.60, the
 zonal-mean jet stays within 2 m s⁻¹ of its start. The relaxation restores a zonal departure at 1/τ to within 0.3%
 and does not act on an m = 6 wave added to it.
 
+### Variations on MJ15's jet
+
+With no deep wind under the jet and L_d = 1,100 km, a 1,000-day run at 0.25° (τ = 10 days) settles into a heptagon. These options
+change one thing at a time, to look for a hexagon. They need `SATURN_PROFILE_FILE` with MJ15's jet, except where noted:
+
+- **`SATURN_JET_SPEED`, `SATURN_JET_CURVATURE`:** another Gaussian jet, U₀ exp(-b y² / 2U₀). Its width goes as √(U₀/b), so
+  keeping U₀/b = 12.5 keeps MJ15's width.
+- **`SATURN_JET_SHIFT`:** moves the jet poleward. The jet's circle is 92,000 km around on this sphere, against 84,700 km
+  on Saturn, which favours too many sides. A shift of 1.2° gives Saturn's length.
+- **`SATURN_START_WAVE`, `SATURN_START_MEANDER`:** starts from a jet that already meanders with this wavenumber, to
+  see whether it lasts. The wave is in balance, and the relaxation still pulls towards the zonal jet. The default
+  meander of 0.5° gives v of up to 26 m s⁻¹ for m = 6. Any profile will do.
+- **`SATURN_DEEP_JET_WIND=-5`:** a uniform deep wind under the jet, in m s⁻¹. Any profile will do.
+- **`SATURN_POLAR_VORTEX=false`:** removes the northern polar vortex at both levels. Any profile will do.
+
 ### Tests with the observed winds
 
 - **CPU, 0.5°, 3 days, winds and thickness relaxed over 10 days:** with and without the deep wind, the jets keep
