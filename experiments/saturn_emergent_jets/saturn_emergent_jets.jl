@@ -1,0 +1,307 @@
+# # Do Saturn's jets form by themselves?
+#
+# A nonlinear two-layer simulation of the whole planet that starts from rest and is relaxed to no wind
+# profile. Small-scale random stirring of the upper layer stands for convection, and the eddies are damped.
+# The zonal-mean flow is neither forced nor damped, so any jets are made, and held, by the eddies.
+# This is the recipe of Farrell & Ioannou (2017, Phys. Rev. Fluids 2, 073801; "FI17"), without their
+# quasi-linear closure, their channel or their topographic β. See README.md.
+#
+# ```
+# julia -t 4 --project=experiments/saturn_emergent_jets experiments/saturn_emergent_jets/saturn_emergent_jets.jl
+# ```
+#
+# | variable                   | default | meaning                                                          |
+# |----------------------------|---------|------------------------------------------------------------------|
+# | `SATURN_ARCH`              | `CPU`   | `GPU` or `CPU`                                                   |
+# | `SATURN_NPHI`              | `360`   | cells per Yin-Yang panel in latitude (0.25°)                     |
+# | `SATURN_LD_KM`             | `1000`  | deformation radius of each layer at 74°N, √(g'H)/f (km)          |
+# | `SATURN_STIR_DEGREE`       | `100`   | spherical-harmonic degree ℓ of the stirring (wavelength 2πa/ℓ)   |
+# | `SATURN_STIR_WIDTH`        | `1`     | it covers the degrees ℓ ± this                                   |
+# | `SATURN_STIR_POWER`        | `1e-4`  | energy injected per unit mass of the upper layer (W kg⁻¹)        |
+# | `SATURN_EDDY_DAMPING_DAYS` | `5`     | damping time of the departures from the zonal mean (`Inf`: none) |
+# | `SATURN_MEAN_DAMPING_DAYS` | `Inf`   | damping time of the zonal-mean wind (`Inf`: none)                |
+# | `SATURN_SPLIT_STEPS`       | `4`     | stir and damp once every so many time steps                      |
+# | `SATURN_SEED`              | `1234`  | seed of the stirring                                             |
+# | `SATURN_STOP_DAYS`         | `1000`  | run length (days), counted from the start of the first run       |
+# | `SATURN_MEANS_DAYS`        | `2`     | interval between zonal means (days)                              |
+# | `SATURN_FIELDS_DAYS`       | `10`    | interval between maps (days)                                     |
+# | `SATURN_CHECKPOINT_DAYS`   | `100`   | interval between restart files (days)                            |
+# | `SATURN_RESTART`           |         | restart file to continue from                                    |
+# | `SATURN_DT`                | automatic | time step (s)                                                  |
+# | `SATURN_OUTPUT`            | `saturn_emergent_jets` | output file prefix                                |
+
+using Oceananigans
+using Oceananigans.Units
+using Oceananigans.BoundaryConditions: fill_halo_regions!
+using Oceananigans.Models.HydrostaticFreeSurfaceModels: reconcile_free_surface!
+using Oceananigans.MultiRegion: remapped_field, number_of_regions, getregion
+using Oceananigans.Operators: ζ₃ᶠᶠᶜ, ℑxyᶜᶜᵃ
+using JLD2
+using Printf
+using QuasilinearEnsembles
+using QuasilinearEnsembles: draw!, project_vector!, project!
+using Random
+
+getenv(name, default) = get(ENV, name, string(default))
+getfloat(name, default) = parse(Float64, getenv(name, default))
+getint(name, default) = parse(Int, getenv(name, default))
+
+use_gpu     = getenv("SATURN_ARCH", "CPU") == "GPU"
+Nφ          = getint("SATURN_NPHI", 360)
+L_d         = getfloat("SATURN_LD_KM", 1000) * kilometers
+stir_degree = getint("SATURN_STIR_DEGREE", 100)
+stir_width  = getint("SATURN_STIR_WIDTH", 1)
+stir_power  = getfloat("SATURN_STIR_POWER", 1e-4)
+eddy_days   = getfloat("SATURN_EDDY_DAMPING_DAYS", 5)
+mean_days   = getfloat("SATURN_MEAN_DAMPING_DAYS", Inf)
+split_steps = getint("SATURN_SPLIT_STEPS", 4)
+seed        = getint("SATURN_SEED", 1234)
+stop_days   = getfloat("SATURN_STOP_DAYS", 1000)
+means_days  = getfloat("SATURN_MEANS_DAYS", 2)
+fields_days = getfloat("SATURN_FIELDS_DAYS", 10)
+checkpoint_days = getfloat("SATURN_CHECKPOINT_DAYS", 100)
+restart     = getenv("SATURN_RESTART", "")
+prefix      = getenv("SATURN_OUTPUT", "saturn_emergent_jets")
+
+use_gpu && @eval using CUDA
+arch = use_gpu ? GPU() : CPU()
+
+# ## Saturn
+#
+# The mean radius and planetocentric latitudes, as in the experiments with the observed winds.
+
+const radius = 58232kilometers
+const Ω = 2π / (10hours + 39minutes + 22.4seconds)
+const g = 10.44
+const f₀ = 2Ω * sind(74) # the latitude of FI17's channel
+
+# ## Two equal layers
+#
+# Two z-levels of equal thickness h carry u, v and a buoyancy b, uniform at the start in each level.
+# Moving fluid through the interface stretches the layers as in a two-layer model in which each layer has the
+# deformation radius L_d, with L_d² = Δb h / (2 f²) and Δb = b₁ - b₂. FI17 use λ = 1/L_d = 10⁻³ km⁻¹. Since Δb is
+# uniform, L_d grows towards the equator as 1/f. Only the free surface feels the value of h. It has
+# to be large for a stable split-explicit scheme, and 2,000 km puts the free surface's own
+# deformation radius, √(2gh)/f, at 20,000 km.
+
+const h = 2000kilometers
+const Δb = 2 * (f₀ * L_d)^2 / h
+
+grid = YinYangGrid(arch; size = (3Nφ, Nφ, 2), halo = (5, 5, 5), radius, z = [-2h, -h, 0])
+
+# The time step resolves internal gravity waves, at most as fast as f₀ L_d, on a wind of up to
+# 200 m/s. The external gravity waves are substepped.
+
+Δx_min = radius * deg2rad(90 / Nφ) * cosd(47)
+Δt = getfloat("SATURN_DT", 0.5 * Δx_min / (f₀ * L_d + 200))
+substeps = max(5, ceil(Int, 2Δt * sqrt(2g * h) / (0.7 * Δx_min)))
+free_surface = SplitExplicitFreeSurface(; substeps, gravitational_acceleration = g, extend_halos = false)
+
+# Vertical advection is centred, because upwinding between two levels would mix the stratification away.
+# Horizontal advection is WENO, with no other small-scale dissipation.
+
+weno = WENOVectorInvariant(order = 5)
+momentum_advection = VectorInvariant(vorticity_scheme = weno.vorticity_scheme,
+                                     vorticity_stencil = weno.vorticity_stencil,
+                                     vertical_advection_scheme = Centered(),
+                                     kinetic_energy_gradient_scheme = weno.kinetic_energy_gradient_scheme,
+                                     divergence_scheme = weno.divergence_scheme,
+                                     upwinding = weno.upwinding)
+
+model = HydrostaticFreeSurfaceModel(grid; free_surface, momentum_advection,
+                                    tracer_advection = FluxFormAdvection(WENO(order = 5), WENO(order = 5), Centered()),
+                                    buoyancy = BuoyancyTracer(), tracers = :b,
+                                    coriolis = HydrostaticSphericalCoriolis(rotation_rate = Ω),
+                                    timestepper = :SplitRungeKutta3)
+
+u, v, w = model.velocities
+b = model.tracers.b
+η = model.free_surface.displacement
+
+# A solid-body rotation of 1 m/s at the equator, in the panels' own directions, is needed below.
+
+set!(model, u = (λ, φ, z) -> cosd(φ), v = 0)
+solid_body = (u = similar(u), v = similar(v))
+for name in keys(solid_body), r in 1:number_of_regions(grid)
+    parent(getregion(solid_body[name], r)) .= parent(getregion(model.velocities[name], r))
+end
+
+set!(model, u = 0, v = 0, b = (λ, φ, z) -> z > -h ? 0.0 : -Δb)
+
+simulation = Simulation(model; Δt, stop_time = stop_days * days)
+add_conservation_fixer!(simulation)
+
+# ## Stirring and damping
+#
+# Every few steps the upper layer gets a random, non-divergent kick: a sum of all spherical harmonics with degrees
+# close to ℓ, statistically the same everywhere on the planet and white in time. The harmonics with m = 0
+# are left out, so the stirring never pushes the zonal mean itself.
+
+regions(field) = [getregion(field, r) for r in 1:number_of_regions(grid)]
+
+stirring = RingForcing(grid; forcing_wavenumber = stir_degree, width = stir_width,
+                       energy_injection_rate = stir_power, rng = Xoshiro(hash((seed, restart))))
+
+let column = 1
+    for ℓ in max(1, stir_degree - stir_width):(stir_degree + stir_width)
+        foreach(B -> view(B, :, column) .= 0, stirring.bases)
+        column += 2ℓ + 1
+    end
+end
+
+function kick!(velocity, force, α)
+    k = 5 + 2 # the upper level, below the halo
+    for (U, F) in zip(regions(velocity), regions(force))
+        view(parent(U), :, :, k) .+= α .* view(parent(F), :, :, k)
+    end
+    return nothing
+end
+
+# The eddies' winds and buoyancy decay at one rate, so their potential vorticity does too, as in FI17. The zonal mean
+# comes from a remapping to latitudes and longitudes and back. That smooths a jet slightly. If the damping took
+# this for an eddy, it would weaken the jets, so the mean is corrected by the error of remapping it once more.
+
+const zonal_mean = ZonalMean()
+means  = (u = similar(u), v = similar(v), b = similar(b))
+means² = (u = similar(u), v = similar(v), b = similar(b))
+
+function zonal_means!()
+    project_vector!(means.u, means.v, zonal_mean, u, v)
+    project_vector!(means².u, means².v, zonal_mean, means.u, means.v)
+    project!(means.b, zonal_mean, b)
+    project!(means².b, zonal_mean, means.b)
+    for name in keys(means), (m, m²) in zip(regions(means[name]), regions(means²[name]))
+        parent(m) .= 2 .* parent(m) .- parent(m²)
+    end
+    return nothing
+end
+
+function damp!(field, mean, eddy_factor, mean_factor)
+    for (F, M) in zip(regions(field), regions(mean))
+        parent(F) .= eddy_factor .* parent(F) .+ (mean_factor - eddy_factor) .* parent(M)
+    end
+    return nothing
+end
+
+# No torque acts on the planet, but the discrete momentum advection exerts one, and with an undamped zonal mean it adds up:
+# without a correction the whole planet slowly spins up eastward. So the angular momentum, of the wind and of the
+# displaced mass, is held at zero by removing a solid-body rotation, u = U cos φ, together with the surface
+# displacement in balance with it, η = (Ωa/g) U (cos²φ - 2/3). What has been removed is logged.
+
+area_mean(operation) = (a = Field(Average(operation)); compute!(a); first(Array(interior(getregion(a, 1)))))
+
+cos²φ = CenterField(grid)
+displacement = CenterField(grid) # η, which is at the surface, moved to the cell centres
+set!(cos²φ, (λ, φ, z) -> cosd(φ)^2)
+spin_removed = Ref(0.0) # m/s at the equator
+
+function fix_angular_momentum!()
+    for (D, E) in zip(regions(displacement), regions(η))
+        interior(D) .= view(interior(E), :, :, 1:1)
+    end
+    relative = area_mean(u * solid_body.u) + area_mean(v * solid_body.v)
+    planetary = Ω * radius * area_mean(displacement * cos²φ) / 2h
+    ## Angular momentum of the wind and of the mass per unit of U, with ⟨cos²φ⟩ = 2/3 and ⟨(cos²φ - 2/3)²⟩ = 4/45
+    spin = (relative + planetary) / (2 / 3 + (Ω * radius)^2 / (2g * h) * 4 / 45)
+    for name in keys(solid_body), (V, S) in zip(regions(model.velocities[name]), regions(solid_body[name]))
+        parent(V) .-= spin .* parent(S)
+    end
+    for (E, C) in zip(regions(η), regions(cos²φ))
+        interior(E) .-= spin * Ω * radius / g .* (view(interior(C), :, :, 1:1) .- 2 / 3)
+    end
+    spin_removed[] += spin
+    return nothing
+end
+
+const τ = split_steps * Δt
+
+function stir_and_damp!(sim)
+    eddy_factor, mean_factor = exp(-τ / (eddy_days * days)), exp(-τ / (mean_days * days))
+    zonal_means!()
+    damp!(u, means.u, eddy_factor, mean_factor)
+    damp!(v, means.v, eddy_factor, mean_factor)
+    damp!(b, means.b, eddy_factor, 1)
+
+    draw!(stirring)
+    kick!(u, stirring.fu, sqrt(τ))
+    kick!(v, stirring.fv, sqrt(τ))
+    fix_angular_momentum!()
+
+    fill_halo_regions!((u, v))
+    fill_halo_regions!(b)
+    ## The free surface keeps its own copy of the depth-integrated transport, which would undo half of each kick
+    reconcile_free_surface!(sim.model.free_surface, grid, sim.model.clock, sim.model.velocities)
+    return nothing
+end
+
+add_callback!(simulation, stir_and_damp!, IterationInterval(split_steps))
+
+# ## Restart files
+
+prognostic = (; u, v, b, η)
+
+function save_state(sim)
+    filename = @sprintf("%s_restart_day%05d.jld2", prefix, round(Int, time(sim) / days))
+    jldopen(filename, "w") do file
+        file["time"] = time(sim)
+        for name in keys(prognostic), (r, F) in enumerate(regions(prognostic[name]))
+            file["$name/$r"] = Array(parent(F))
+        end
+    end
+    return nothing
+end
+
+if !isempty(restart)
+    jldopen(restart) do file
+        model.clock.time = file["time"]
+        for name in keys(prognostic), (r, F) in enumerate(regions(prognostic[name]))
+            copyto!(parent(F), file["$name/$r"])
+        end
+    end
+    reconcile_free_surface!(model.free_surface, grid, model.clock, model.velocities)
+end
+
+isfinite(checkpoint_days) && add_callback!(simulation, save_state, TimeInterval(checkpoint_days * days))
+
+# ## Output
+#
+# On a latitude-longitude grid: often, zonal means of both layers, with the eddies' momentum flux and energy;
+# more rarely, maps of the relative vorticity, buoyancy and winds.
+
+@inline ζᶜᶜᶜ(i, j, k, grid, u, v) = ℑxyᶜᶜᵃ(i, j, k, grid, ζ₃ᶠᶠᶜ, u, v)
+ζ = Field(KernelFunctionOperation{Center, Center, Center}(ζᶜᶜᶜ, grid, u, v))
+
+uₑ, vₙ = remapped_field((u, v))
+bₑ, ζₑ = remapped_field(b), remapped_field(ζ)
+average(operand) = Field(Average(operand, dims = 1))
+
+simulation.output_writers[:means] =
+    JLD2Writer(model, (u = average(uₑ), v = average(vₙ), b = average(bₑ), uv = average(uₑ * vₙ), uu = average(uₑ * uₑ), vv = average(vₙ * vₙ));
+               filename = prefix * "_means.jld2", schedule = TimeInterval(means_days * days), overwrite_files = true)
+
+simulation.output_writers[:fields] =
+    JLD2Writer(model, (ζ = ζₑ, b = bₑ, u = uₑ, v = vₙ); filename = prefix * "_fields.jld2",
+               schedule = TimeInterval(fields_days * days), array_type = Array{Float32}, overwrite_files = true)
+
+@inline stratificationᶜᶜᶜ(i, j, k, grid, b) = @inbounds b[i, j, 2] - b[i, j, 1]
+stratification = Field(KernelFunctionOperation{Center, Center, Center}(stratificationᶜᶜᶜ, grid, b))
+
+wall_clock = Ref(time_ns())
+
+function progress(sim)
+    elapsed = 1e-9 * (time_ns() - wall_clock[])
+    wall_clock[] = time_ns()
+    foreach(compute!, (stratification, uₑ))
+    ū = Array(interior(compute!(average(uₑ)), 1, :, :))
+    @info @sprintf("t = %.0f days, zonal-mean wind %.1f to %.1f m/s above and %.1f to %.1f below, max|u| = %.1f m/s, least static stability %.2f, spurious rotation removed so far %.3f m/s, wall %s",
+                   time(sim) / days, extrema(ū[:, 2])..., extrema(ū[:, 1])..., maximum(abs, u), minimum(stratification) / Δb, spin_removed[], prettytime(elapsed))
+    isfinite(maximum(abs, u)) || error("the run blew up")
+    return nothing
+end
+
+add_callback!(simulation, progress, TimeInterval(10days))
+
+@info @sprintf("%s: L_d = %.0f km, stirring at ℓ = %d ± %d (%.0f km) with %.1e W/kg, eddies damped over %g days, zonal-mean wind over %g days, Δt = %.0f s, %d substeps, stir every %d steps",
+               summary(grid), L_d / 1e3, stir_degree, stir_width, 2π * radius / stir_degree / 1e3, stir_power, eddy_days, mean_days, Δt, substeps, split_steps)
+
+run!(simulation)

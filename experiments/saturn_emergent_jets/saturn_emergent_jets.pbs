@@ -1,0 +1,43 @@
+#!/bin/bash
+# One run on one V100 on Gadi, then its figure and movie. Instantiate the environment first (on copyq or a
+# login node with network):
+#
+#   julia --project=experiments/saturn_emergent_jets -e 'using Pkg; Pkg.instantiate()'
+#
+# Submit from the repository root, passing any of the variables listed in saturn_emergent_jets.jl:
+#
+#   qsub -v SATURN_NAME=emergent_base experiments/saturn_emergent_jets/saturn_emergent_jets.pbs
+#
+# To continue a run, give its last restart file, a later end and a new name:
+#
+#   qsub -v SATURN_NAME=emergent_base_2,SATURN_STOP_DAYS=6000,SATURN_RESTART=/scratch/.../emergent_base_restart_day03000.jld2 ...
+#
+#PBS -P fy29
+#PBS -q gpuvolta
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=96GB
+#PBS -l jobfs=10GB
+#PBS -l walltime=24:00:00
+#PBS -l storage=gdata/v45+gdata/v46+scratch/v46
+#PBS -l wd
+#PBS -N saturn_jets
+#PBS -j oe
+
+set -euo pipefail
+module load cuda/12.6.2
+
+export JULIA_DEPOT_PATH=${JULIA_DEPOT_PATH:-/g/data/v45/nc3020/.julia}
+export JULIA_CUDA_USE_COMPAT=false
+JULIA=${JULIA:-"julia +1.13"}
+
+OUT=${SATURN_OUTDIR:-/scratch/$PROJECT/$USER/saturn_emergent_jets}
+mkdir -p "$OUT"
+
+export SATURN_ARCH=GPU
+export SATURN_OUTPUT="$OUT/${SATURN_NAME:-saturn_emergent_jets_${PBS_JOBID%%.*}}"
+
+ENV_DIR=experiments/saturn_emergent_jets
+
+$JULIA -t 12 --project=$ENV_DIR $ENV_DIR/saturn_emergent_jets.jl
+$JULIA --project=$ENV_DIR $ENV_DIR/analyze.jl "$SATURN_OUTPUT"
