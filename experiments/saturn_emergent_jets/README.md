@@ -70,7 +70,16 @@ their merging. With 5-day damping that may take more than 2,000 days. With weak 
 
 - **Restart:** a coarse run continued from its restart file goes on with the same energy.
 
-Not checked: nothing has run on a GPU yet, and no run has been long enough for jets.
+Not checked: nothing has run on a GPU yet, and no run has reached equilibrium.
+
+## Results so far
+
+One coarse run on CPU: 1°, stirring at ℓ = 30 with 10⁻⁴ W kg⁻¹, everything damped over 200 days. Jets form from rest
+and are still strengthening at day 216. Over days 166 to 216:
+
+- An eastward jet of 21 m s⁻¹ at the equator in the upper layer, with westward flow below it.
+- Westward flow of up to about 20 m s⁻¹ around 70° in both hemispheres, the same in both layers. Saturn's jets there are eastward.
+- Weak eastward jets of 2 to 7 m s⁻¹ in between. The eddies hold about seven times the jets' energy, and no single wave dominates.
 
 ## Running
 
