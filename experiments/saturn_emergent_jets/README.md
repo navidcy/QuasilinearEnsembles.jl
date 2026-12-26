@@ -50,11 +50,25 @@ sphere, fully nonlinear.
 | coarser stirring | ℓ = 60, 10⁻⁴ W kg⁻¹ | 5 days / none | 24 cells per wavelength: do the jets depend on the stirring scale and its numerical errors? |
 | weak uniform damping | ℓ = 100, 2 × 10⁻⁵ W kg⁻¹ | 1,000 days / 1,000 days | do planetary waves grow when nothing damps them quickly? |
 
+What to expect, from the linear stability of the homogeneous turbulence (barotropic jets on a β-plane at 50°,
+barotropic and baroclinic eddies, interactions among eddies left out as in FI17). Growth per day of jets that repeat n times around a great circle:
+
+| case | n = 12 | n = 25 | n = 50 |
+|---|---|---|---|
+| base | 0.001 | 0.004 | 0.016 |
+| coarser stirring | 0.001 | 0.005 | 0.016 |
+| weak uniform damping | 0.12 | 0.26 | 0.50 |
+
+Saturn's own jets repeat about 25 to 30 times. In all the cases narrow jets grow first, and wider ones have to come from
+their merging. With 5-day damping that may take more than 2,000 days. With weak damping it should be much faster.
+
 ## Checked
 
 - **Stirring:** on a coarse grid 98% of the energy of the first kicks is in the flow after they are added. Without telling the free surface,
   half of a kick is lost.
 - **Damping:** jets 45° of latitude apart lose 3 × 10⁻⁵ of their energy in 9 days, while an m = 6 buoyancy wave decays at exactly the set rate.
+
+- **Restart:** a coarse run continued from its restart file goes on with the same energy.
 
 Not checked: nothing has run on a GPU yet, and no run has been long enough for jets.
 

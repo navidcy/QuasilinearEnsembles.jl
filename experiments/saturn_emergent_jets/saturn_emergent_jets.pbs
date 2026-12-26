@@ -31,7 +31,7 @@ export JULIA_DEPOT_PATH=${JULIA_DEPOT_PATH:-/g/data/v45/nc3020/.julia}
 export JULIA_CUDA_USE_COMPAT=false
 JULIA=${JULIA:-"julia +1.13"}
 
-OUT=${SATURN_OUTDIR:-/scratch/$PROJECT/$USER/saturn_emergent_jets}
+OUT=${SATURN_OUTDIR:-/scratch/v46/$USER/saturn_emergent_jets}
 mkdir -p "$OUT"
 
 export SATURN_ARCH=GPU
