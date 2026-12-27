@@ -181,8 +181,10 @@ and does not act on an m = 6 wave added to it.
 
 ### Variations on MJ15's jet
 
-With no deep wind under the jet and L_d = 1,100 km, a 1,000-day run at 0.25° (τ = 10 days) settles into a heptagon. These options
-change one thing at a time, to look for a hexagon. They need `SATURN_PROFILE_FILE` with MJ15's jet, except where noted:
+With no deep wind under the jet and L_d = 1,100 km, a 1,000-day run at 0.25° (τ = 10 days) settles into a heptagon.
+**With the jet moved 1.2° poleward (`SATURN_JET_SHIFT=1.2`) it settles into a hexagon that lasts to day 1,000**, with the jet
+at about 117 m s⁻¹. That holds for another random seed, for starts from m = 6 and m = 7, and with a deep wind of
+0.25 times the jet. The options below change one thing at a time. They need `SATURN_PROFILE_FILE` with MJ15's jet, except where noted:
 
 - **`SATURN_JET_SPEED`, `SATURN_JET_CURVATURE`:** another Gaussian jet, U₀ exp(-b y² / 2U₀). Its width goes as √(U₀/b), so
   keeping U₀/b = 12.5 keeps MJ15's width.
@@ -193,6 +195,29 @@ change one thing at a time, to look for a hexagon. They need `SATURN_PROFILE_FIL
   meander of 0.5° gives v of up to 26 m s⁻¹ for m = 6. Any profile will do.
 - **`SATURN_DEEP_JET_WIND=-5`:** a uniform deep wind under the jet, in m s⁻¹. Any profile will do.
 - **`SATURN_POLAR_VORTEX=false`:** removes the northern polar vortex at both levels. Any profile will do.
+
+### A decagon in the south
+
+In those runs the decagon jet stays free of waves. In linear theory (L_d = 1,100 km, no relaxation) the observed jet,
+139 m s⁻¹ and 5.3° wide at half its height, is practically stable (at most 0.01 per day) for any deep wind from none to
+the wind above. As in the north,
+where MJ15's jet is stronger than the observed one, `SATURN_SOUTH_JET_SPEED` puts a Gaussian jet in its place. The
+default latitude, 56.9°S, gives its circle the length it has on Saturn.
+
+Growth rates (per day) for 150 m s⁻¹:
+
+| σ (km) | deep wind over the wind above | fastest m | its rate | m = 10 |
+|---|---|---|---|---|
+| 1,600 | 1 | 6 | 0.08 | 0.04 |
+| 1,400 | 1 | 11 | 0.27 | 0.27 |
+| 1,250 | 1 | 13 | 0.44 | 0.41 |
+| 1,118 | 1 | 15 or more | 0.65 | 0.54 |
+| 1,400 | 0.5 | 13 | 0.28 | 0.26 |
+| 1,118 | 0.5 | 19 | 0.59 | 0.40 |
+| 1,118 | 0.25 | 19 or more | 0.44 | 0.23 |
+
+The hexagon has only 0.5 to 0.6 times as many sides as the fastest-growing wave has crests, so the narrower jets are worth
+trying too. All of these jets are narrower than the observed one: σ = 1,400 km is 3.2° wide at half its height.
 
 ### Tests with the observed winds
 
