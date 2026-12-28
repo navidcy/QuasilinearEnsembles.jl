@@ -18,6 +18,7 @@
 # | `SATURN_STIR_DEGREE`       | `100`   | spherical-harmonic degree ℓ of the stirring (wavelength 2πa/ℓ)   |
 # | `SATURN_STIR_WIDTH`        | `1`     | it covers the degrees ℓ ± this                                   |
 # | `SATURN_STIR_POWER`        | `1e-4`  | energy injected per unit mass of the upper layer (W kg⁻¹)        |
+# | `SATURN_STIR_ZONAL`        | `false` | keep the zonally symmetric (m = 0) part of the stirring, which makes it exactly isotropic |
 # | `SATURN_EDDY_DAMPING_DAYS` | `5`     | damping time of the departures from the zonal mean (`Inf`: none) |
 # | `SATURN_MEAN_DAMPING_DAYS` | `Inf`   | damping time of the zonal-mean wind (`Inf`: none)                |
 # | `SATURN_SPLIT_STEPS`       | `4`     | stir and damp once every so many time steps                      |
@@ -52,6 +53,7 @@ L_d         = getfloat("SATURN_LD_KM", 1000) * kilometers
 stir_degree = getint("SATURN_STIR_DEGREE", 100)
 stir_width  = getint("SATURN_STIR_WIDTH", 1)
 stir_power  = getfloat("SATURN_STIR_POWER", 1e-4)
+stir_zonal  = parse(Bool, getenv("SATURN_STIR_ZONAL", false))
 eddy_days   = getfloat("SATURN_EDDY_DAMPING_DAYS", 5)
 mean_days   = getfloat("SATURN_MEAN_DAMPING_DAYS", Inf)
 split_steps = getint("SATURN_SPLIT_STEPS", 4)
@@ -134,15 +136,16 @@ add_conservation_fixer!(simulation)
 # ## Stirring and damping
 #
 # Every few steps the upper layer gets a random, non-divergent kick: a sum of all spherical harmonics with degrees
-# close to ℓ, statistically the same everywhere on the planet and white in time. The harmonics with m = 0
-# are left out, so the stirring never pushes the zonal mean itself.
+# close to ℓ, with independent amplitudes of equal variance. That makes it statistically the same everywhere on the planet and in
+# every direction, and it is white in time. By default the harmonics with m = 0, 1 in 2ℓ + 1 of them, are left out, so the
+# stirring never pushes the zonal mean itself. `SATURN_STIR_ZONAL=true` keeps them, for exact isotropy.
 
 regions(field) = [getregion(field, r) for r in 1:number_of_regions(grid)]
 
 stirring = RingForcing(grid; forcing_wavenumber = stir_degree, width = stir_width,
                        energy_injection_rate = stir_power, rng = Xoshiro(hash((seed, restart))))
 
-let column = 1
+stir_zonal || let column = 1
     for ℓ in max(1, stir_degree - stir_width):(stir_degree + stir_width)
         foreach(B -> view(B, :, column) .= 0, stirring.bases)
         column += 2ℓ + 1
@@ -301,7 +304,7 @@ end
 
 add_callback!(simulation, progress, TimeInterval(10days))
 
-@info @sprintf("%s: L_d = %.0f km, stirring at ℓ = %d ± %d (%.0f km) with %.1e W/kg, eddies damped over %g days, zonal-mean wind over %g days, Δt = %.0f s, %d substeps, stir every %d steps",
-               summary(grid), L_d / 1e3, stir_degree, stir_width, 2π * radius / stir_degree / 1e3, stir_power, eddy_days, mean_days, Δt, substeps, split_steps)
+@info @sprintf("%s: L_d = %.0f km, %sstirring at ℓ = %d ± %d (%.0f km) with %.1e W/kg, eddies damped over %g days, zonal-mean wind over %g days, Δt = %.0f s, %d substeps, stir every %d steps",
+               summary(grid), L_d / 1e3, stir_zonal ? "isotropic " : "", stir_degree, stir_width, 2π * radius / stir_degree / 1e3, stir_power, eddy_days, mean_days, Δt, substeps, split_steps)
 
 run!(simulation)

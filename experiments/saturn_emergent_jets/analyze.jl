@@ -9,11 +9,16 @@
 # julia --project=experiments/saturn_emergent_jets experiments/saturn_emergent_jets/analyze.jl prefix1 [prefix2 ...]
 # ```
 #
+# It also prints the energy of the jets and the eddies in successive parts of the run, to tell whether they have settled.
+# For a run in several parts, give the last part and name the earlier ones in `ANALYZE_EARLIER`, separated by colons. The
+# zonal means and energies then cover all of them, the maps and the movie only the last.
+#
 # `ANALYZE_DAYS` (default 100) is the length of the final window, `ANALYZE_MOVIE=false` skips the movie.
 
 using Oceananigans
 using Oceananigans.Units
 using CairoMakie
+using CUDA # to read the grids saved by a run on a GPU
 using FFTW
 using Printf
 using Statistics
@@ -32,12 +37,14 @@ const observed = let file = joinpath(@__DIR__, "..", "saturn_jet_stability", "da
 end
 
 function analyze(prefix)
-    mean_series(name) = FieldTimeSeries(prefix * "_means.jld2", name)
-    ut, vt, uut, vvt = mean_series.(("u", "v", "uu", "vv"))
-    φ = Array(φnodes(ut.grid, Center()))
-    t = ut.times ./ days
-    series(fts) = Array(interior(fts, 1, :, :, :)) # latitude, level, time
-    ū, v̄, uu, vv = series.((ut, vt, uut, vvt))
+    parts = [String.(split(get(ENV, "ANALYZE_EARLIER", ""), ':'; keepempty = false)); prefix]
+    part(p, name) = FieldTimeSeries(p * "_means.jld2", name)
+    φ = Array(φnodes(part(prefix, "u").grid, Center()))
+    times = [part(p, "u").times ./ days for p in parts]
+    kept = [n == length(parts) ? eachindex(times[n]) : findall(<(times[n+1][1]), times[n]) for n in eachindex(parts)]
+    t = reduce(vcat, times[n][kept[n]] for n in eachindex(parts))
+    series(name) = cat((Array(interior(part(p, name), 1, :, :, :))[:, :, kept[n]] for (n, p) in enumerate(parts))...; dims = 3) # latitude, level, time
+    ū, v̄, uu, vv = series.(("u", "v", "uu", "vv"))
     final = findall(≥(t[end] - window), t)
 
     area = cosd.(φ) ./ sum(cosd.(φ))
@@ -51,6 +58,9 @@ function analyze(prefix)
     @info @sprintf("  energy (m²/s²): jets %.1f above, %.1f below; eddies %.1f above, %.1f below; angular momentum / a: %.3f above, %.3f below",
                    mean(jet_energy[2, final]), mean(jet_energy[1, final]), mean(eddy_energy[2, final]), mean(eddy_energy[1, final]),
                    momentum[2, end], momentum[1, end])
+    edges = range(t[1], t[end], length = 11)
+    @info "  energy of jets / eddies, mean of both layers (m²/s²): " *
+          join((@sprintf("to day %.0f: %.1f / %.1f", b, mean(jet_energy[:, a .≤ t .≤ b]), mean(eddy_energy[:, a .≤ t .≤ b])) for (a, b) in zip(edges[1:end-1], edges[2:end])), ", ")
     peaks = [j for j in 2:length(φ)-1 if U[j, 2] > max(U[j-1, 2], U[j+1, 2]) && U[j, 2] > maximum(abs, U[:, 2]) / 10]
     @info "  eastward jets above: " * join((@sprintf("%.0f m/s at %.0f°", U[j, 2], φ[j]) for j in peaks), ", ")
 
