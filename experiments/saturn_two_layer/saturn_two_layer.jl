@@ -43,6 +43,7 @@
 # | `SATURN_SOUTH_JET_WIDTH` | `1400` | its σ (km)                                                   |
 # | `SATURN_SOUTH_JET_LATITUDE` | `56.9` | its latitude (°S, planetocentric)                          |
 # | `SATURN_SOUTH_DEEP_JET_FRACTION` | `1` | for `cassini`: deep wind over the wind above under the decagon jet (49°–63°S) |
+# | `SATURN_SOUTH_LD_KM`  | `0`       | for `cassini`: deformation radius at the decagon jet (km; `0`: what `SATURN_LD_KM` and the winds imply) |
 # | `SATURN_SOUTH_START_WAVE` | `0`  | as `SATURN_START_WAVE`, for the decagon jet                   |
 # | `SATURN_SEED`         | `1234`    | seed of the perturbation's phases                            |
 # | `SATURN_STOP_DAYS`    | `500`     | run length (days)                                            |
@@ -79,13 +80,14 @@ south_jet_speed    = getfloat("SATURN_SOUTH_JET_SPEED", 0)
 south_jet_width    = getfloat("SATURN_SOUTH_JET_WIDTH", 1400) * kilometers
 south_jet_latitude = getfloat("SATURN_SOUTH_JET_LATITUDE", 56.9)
 south_deep_jet_fraction = getfloat("SATURN_SOUTH_DEEP_JET_FRACTION", 1)
+south_L_d          = getfloat("SATURN_SOUTH_LD_KM", 0) * kilometers
 south_start_wave   = parse(Int, getenv("SATURN_SOUTH_START_WAVE", 0))
 profile_file = getenv("SATURN_PROFILE_FILE", "")
 grid_kind  = getenv("SATURN_GRID", cassini ? "yinyang" : "channel")
 grid_kind in ("channel", "yinyang") || error("SATURN_GRID must be \"channel\" or \"yinyang\"; got \"$grid_kind\".")
 channel    = grid_kind == "channel"
 cassini && channel && error("SATURN_WINDS=cassini needs SATURN_GRID=yinyang.")
-cassini || (polar_vortex && jet_shift == 0 && start_wave == south_start_wave == 0 && south_jet_speed == 0) ||
+cassini || (polar_vortex && jet_shift == 0 && start_wave == south_start_wave == 0 && south_jet_speed == south_L_d == 0) ||
     error("SATURN_POLAR_VORTEX, SATURN_JET_SHIFT, SATURN_START_WAVE and the SATURN_SOUTH_* options need SATURN_WINDS=cassini.")
 cassini && isempty(profile_file) && any(name -> haskey(ENV, name), ("SATURN_JET_SPEED", "SATURN_JET_CURVATURE", "SATURN_JET_SHIFT")) &&
     error("With SATURN_WINDS=cassini, the jet can be changed only in a SATURN_PROFILE_FILE that has MJ15's jet.")
@@ -310,11 +312,20 @@ end
 
 mean_b(φ) = (tabulated(φ, p₁_table) - tabulated(φ, p₂_table)) / d # (b₁ + b₂) / 2
 mean_b_anomaly(φ) = mean_b(φ) - mean_b(φ_jet)
-const upper_b_table = [h₂ / d * mean_b_anomaly(φ) for φ in table_φ]
-const lower_b_table = [h₁ / d * mean_b_anomaly(φ) - Δb for φ in table_φ]
+
+# `SATURN_SOUTH_LD_KM` changes the static stability of the southern hemisphere alone. Adding a buoyancy above and
+# subtracting it below changes b₁ - b₂ but not b₁ + b₂, so the winds stay balanced. The change is spread between the
+# equator and 30°S, where the jets are free of waves: eddies crossing it would see a gradient of b₁ without a shear.
+
+extra_b(φ) = south_L_d == 0 ? 0.0 : extra_Δb / 2 * smoothstep(-φ / 30)
+const extra_Δb = 2h₂ * (2Ω * sind(south_jet_latitude) * south_L_d / d)^2 -
+                 (Δb + (h₂ - h₁) / d * mean_b_anomaly(-south_jet_latitude))
+
+const upper_b_table = [h₂ / d * mean_b_anomaly(φ) + extra_b(φ) for φ in table_φ]
+const lower_b_table = [h₁ / d * mean_b_anomaly(φ) - Δb - extra_b(φ) for φ in table_φ]
 initial_b(λ, φ, z) = z > -h₁ ? tabulated(φ, upper_b_table) + h₂ / d * perturbation(λ, φ) :
                                tabulated(φ, lower_b_table) + h₁ / d * perturbation(λ, φ)
-initial_η(λ, φ, z) = (tabulated(φ, p₁_table) + h₂ / d * h₁ * mean_b_anomaly(φ) / 2) / g
+initial_η(λ, φ, z) = (tabulated(φ, p₁_table) + h₂ / d * h₁ * mean_b_anomaly(φ) / 2 + h₁ * extra_b(φ) / 2) / g
 initial_u(λ, φ, z) = tabulated(φ, z < -h₁ ? lower_table : upper_table)
 
 # `SATURN_START_WAVE` starts instead from a finite wave on the hexagon jet (`SATURN_SOUTH_START_WAVE`: decagon jet): the upper layer's pressure and
@@ -546,6 +557,7 @@ case = cassini ? @sprintf("%s winds over %.2g times those winds poleward of 50°
                  (start_wave == 0 ? "" : ", starting from m = $start_wave with a meander of $(start_meander)°") *
                  (south_jet_speed == 0 ? "" : @sprintf(", decagon jet of %.0f m/s and σ = %.0f km at %.1f°S", south_jet_speed, south_jet_width / 1e3, south_jet_latitude)) *
                  (south_deep_jet_fraction == 1 ? "" : @sprintf(" over %.2g times that wind", south_deep_jet_fraction)) *
+                 (south_L_d == 0 ? "" : @sprintf(", L_d = %.0f km at the decagon jet", south_L_d / 1e3)) *
                  (south_start_wave == 0 ? "" : ", starting from m = $south_start_wave in the south") :
                  @sprintf("MJ15 series %d (U₀ = %.0f m/s, σ = %.0f km)", series, U₀, sqrt(U₀ / b₀) / 1e3)
 

@@ -200,9 +200,8 @@ at about 117 m s⁻¹. That holds for another random seed, for starts from m = 6
 
 In those runs the decagon jet stays free of waves. In linear theory (L_d = 1,100 km, no relaxation) the observed jet,
 139 m s⁻¹ and 5.3° wide at half its height, is practically stable (at most 0.01 per day) for any deep wind from none to
-the wind above. As in the north,
-where MJ15's jet is stronger than the observed one, `SATURN_SOUTH_JET_SPEED` puts a Gaussian jet in its place. The
-default latitude, 56.9°S, gives its circle the length it has on Saturn.
+the wind above. As in the north, where MJ15's jet is stronger than the observed one, `SATURN_SOUTH_JET_SPEED` puts a
+Gaussian jet in its place. The default latitude, 56.9°S, gives its circle the length it has on Saturn.
 
 Growth rates (per day) for 150 m s⁻¹:
 
@@ -216,8 +215,30 @@ Growth rates (per day) for 150 m s⁻¹:
 | 1,118 | 0.5 | 19 | 0.59 | 0.40 |
 | 1,118 | 0.25 | 19 or more | 0.44 | 0.23 |
 
-The hexagon has only 0.5 to 0.6 times as many sides as the fastest-growing wave has crests, so the narrower jets are worth
-trying too. All of these jets are narrower than the observed one: σ = 1,400 km is 3.2° wide at half its height.
+All of these jets are narrower than the observed one: σ = 1,400 km is 3.2° wide at half its height.
+
+**The deep jet must not be unstable by itself.** The first two 1,000-day runs, with a deep wind equal to the 150 m s⁻¹
+jet, settle at m = 15 (σ = 1,400 km) and m = 17 (1,250 km), with no decagon. Those waves come from the deep jet. It has no
+deformation radius to steady it, so its waves grow at 1.13 and 1.28 per day in linear theory, and the hold over
+1 day removes only 1 per day. The theory gives the runs' wavenumbers (16 and 17 to 18) and drift (58 m s⁻¹, against
+54 for m = 15). At 0.6 times the jet they grow at 0.63 to 0.74 per day, so the hold wins.
+
+**What a one-jet model gives.** It solves the upper level's equations over a deep wind held fixed, in a band of latitude.
+It is a guide only: for the hexagon jet it gives 7 sides with the shift and 8 without, one more than the full model.
+
+| southern jet | deep wind over the wind above | L_d at the jet (km) | m after 150 to 200 days |
+|---|---|---|---|
+| 150 m s⁻¹, σ = 1,400 km | 0.5 | 1,440 | 11 |
+| the same | 0.6 | 1,440 | 10 (three starts) |
+| the same | 0.7 | 1,440 | 6 |
+| observed | 0.75 | 1,940 | 10 |
+| observed | 0.75 | 2,140 | 11 |
+| observed | 0.5 | 2,140 | 13 |
+
+**The observed jet, with a larger L_d in the south.** The observed jet makes waves once L_d there is about 1,900 km or more.
+`SATURN_SOUTH_LD_KM` sets L_d at the decagon jet by raising the static stability of the southern hemisphere alone, which leaves
+the winds in balance and the north as it is. Set `SATURN_SOUTH_JET_LATITUDE=55.5` with it, the observed latitude.
+Tested for 4 days on CPU at 0.5°, with 2,100 km and 0.75: balanced, no grid-scale noise, least static stability 0.72.
 
 ### Tests with the observed winds
 
