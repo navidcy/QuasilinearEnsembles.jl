@@ -78,8 +78,8 @@ Nobody has measured the scale at which Saturn's turbulence gets its energy. Thes
 | baroclinic eddies, if L_d ≈ 1,500 km / sin φ (from potential vorticity, as used by [Read et al. 2022](https://doi.org/10.1029/2021JE006973)) | 9,400 km or more | 39 or less |
 
 So 2,000–3,000 km is the best guess if convection or small eddies feed the jets, and 6,000 km or more if baroclinic
-instability of large scales does. The first cases, at 3,700 km, are a little above the first range. ℓ = 120 (3,050 km) is at its edge, and is
-the smallest scale that 0.25° can carry with 12 cells per wavelength. The middle of the range, ℓ = 150, needs 1/6°.
+instability of large scales does. The first cases, at 3,700 km, are a little above the first range. ℓ = 120 (3,050 km) is at its edge.
+With the 24 cells per wavelength that weakly damped runs need (see "The spurious torque"), it takes a 0.125° grid, and 0.25° can carry ℓ = 60.
 
 For the power, what is measured is the rate at which eddies feed the jets at cloud level: 3.3 × 10⁻⁵ W kg⁻¹ in the southern hemisphere
 ([Del Genio et al. 2007](https://doi.org/10.1016/j.icarus.2007.02.013) (not read in full)), and 4 × 10⁻⁵ to 1.4 × 10⁻⁴ W kg⁻¹ poleward of 66° (Read et al. 2022).
@@ -92,19 +92,40 @@ The first cases stop at 2,000 days, and with an undamped zonal mean nothing guar
 stirring is exactly isotropic (`SATURN_STIR_ZONAL=true`), and all winds and the buoyancy of the eddies are damped at one slow rate, so
 the total energy has to level off within a few damping times.
 
-| case | stirring | damping | length | question |
-|---|---|---|---|---|
-| iso120 | ℓ = 120 (3,050 km), 10⁻⁴ W kg⁻¹ | 400 days | 3,000 days | which jets does small-scale stirring settle on? |
-| iso60 | ℓ = 60 (6,100 km), 10⁻⁴ W kg⁻¹ | 400 days | 3,000 days | does it matter if the stirring is at the scale of baroclinic eddies? |
-| iso120_weak | ℓ = 120, 3 × 10⁻⁵ W kg⁻¹ | 1,000 days | 5,000 days, in two parts | the measured power, and jets that are freer |
-| iso150 | ℓ = 150 (2,400 km) at 1/6°, 10⁻⁴ W kg⁻¹ | 400 days | 3,000 days, in parts | only if iso120 settles and differs from iso60 |
+| case | grid | stirring | damping | length | question |
+|---|---|---|---|---|---|
+| iso60 | 0.25° | ℓ = 60 (6,100 km), 10⁻⁴ W kg⁻¹ | 400 days | 3,000 days | which jets does isotropic stirring settle on? |
+| iso120 | 0.125° | ℓ = 120 (3,050 km), 10⁻⁴ W kg⁻¹ | 400 days | 3,000 days, in parts | does the stirring scale matter? Only if iso60 has no large spurious torque |
 
 If all the energy went upscale and none were lost to the grid or to buoyancy, the root-mean-square wind √(ε/μ), with ε the power averaged over both layers and μ the damping
-rate, would be 42 m s⁻¹ with 400 days and 36 m s⁻¹ in iso120_weak. The coarse run below, also with 12 cells per
-wavelength, keeps at least half of the input in kinetic energy.
+rate, would be 42 m s⁻¹. The coarse run below keeps at least half of the input in kinetic energy.
 
 A run counts as settled when the energies of the jets and of the eddies, which `analyze.jl` prints for ten successive parts of the
 run, show no trend over the last three, and the jets keep their latitudes.
+
+## The spurious torque
+
+The solid-body rotation that a run removes shows how well the grid conserves angular momentum. In the first cases it adds up to less than 0.6 m s⁻¹ in
+2,000 days with 5-day eddy damping, but to 188 m s⁻¹ with weak damping. That is 0.09 m s⁻¹ per day, against the 0.03 m s⁻¹ per day that
+1,000-day damping takes from a jet of 30 m s⁻¹, so the weakly damped jets cannot be trusted.
+
+Tests on CPU, continuing the state of the coarse run at day 240 (12 cells per stirring wavelength) for 2 to 3 days without stirring or damping:
+
+| change | drift (m s⁻¹ per day) |
+|---|---|
+| none | -0.022 to -0.028 |
+| 6 × 6 interpolation between the panels, instead of 4 × 4 | -0.024 |
+| 6 × 6, and vorticity advected at 7th order | -0.025 |
+| 6 × 6, and centred momentum advection | -0.015 |
+| linear dynamics | levels off after a day |
+| the same state on a grid twice as fine | none over 2.7 days: it swings between -0.02 and +0.015 m s⁻¹ |
+
+- **It is not local to the advection term.** Summed over the planet, the discrete advection gives a torque of the other sign. The rest arises where the two panels of the grid meet:
+  each panel steps its own copy of the overlap, their fluxes differ, and mass leaks through the seam at about 50 m of depth per day (of 4,000 km).
+  Oceananigans' conservation fixer returns the mass, but uniformly, so not where it was lost.
+- **Balanced steady jets do not cause it.** With no eddies the drift stops after a day.
+- **The remedy is resolution:** about 24 cells per stirring wavelength instead of 12. The test is short, so a long run has to confirm it. Watch
+  "spurious rotation removed so far" in the log: it should change by much less than what the damping takes from the jets.
 
 ## Checked
 
@@ -114,11 +135,20 @@ run, show no trend over the last three, and the jets keep their latitudes.
 - **Restart:** a coarse run continued from its restart file goes on with the same energy.
 - **Isotropy:** with m = 0 kept, 400 draws at ℓ = 20 have the same variance eastward and northward in every 20° band of latitude,
   within 4%, and no correlation between the two.
-- **GPU:** 10 days at 0.25° on one V100 took 32 s per simulated day.
-
-Not checked: no run has reached equilibrium.
+- **GPU:** 2,000 days at 0.25° take 10.3 hours on one V100, or 370 SU on Gadi.
 
 ## Results so far
+
+The three first cases, at 0.25° for 2,000 days. Speeds are of the zonal-mean wind in the upper layer, over the last 100 days:
+
+| case | jets | distance between eastward jets | energy of jets / eddies, upper layer (m² s⁻²) | settled? |
+|---|---|---|---|---|
+| base (ℓ = 100, 3,700 km) | about 3 m s⁻¹, everywhere | 3.9° (4,000 km) | 3 / 19 | nearly |
+| coarser stirring (ℓ = 60, 6,100 km) | 10 to 12 m s⁻¹, everywhere | 7.3° (7,400 km) | 26 / 16 | nearly |
+| weak uniform damping (ℓ = 100) | 36 m s⁻¹ at the equator, 16 to 22 m s⁻¹ elsewhere, and an m = 3 wave from 50°S to 50°N | about 18° | 115 / 186 | yes, but not to be trusted (see above) |
+
+With 5-day damping the jets are only slightly farther apart than one stirring wavelength, so the stirring scale sets them. Saturn's jets are
+12 to 15° apart and about 100 m s⁻¹ or more.
 
 One coarse run on CPU: 1°, stirring at ℓ = 30 with 10⁻⁴ W kg⁻¹, everything damped over 200 days. Jets form from rest
 and are still strengthening at day 216. Over days 166 to 216:
