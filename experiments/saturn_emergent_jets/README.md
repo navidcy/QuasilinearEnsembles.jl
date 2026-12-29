@@ -118,7 +118,7 @@ Tests on CPU, continuing the state of the coarse run at day 240 (12 cells per st
 | 6 × 6, and vorticity advected at 7th order | -0.025 |
 | 6 × 6, and centred momentum advection | -0.015 |
 | linear dynamics | levels off after a day |
-| the same state on a grid twice as fine | none over 2.7 days: it swings between -0.02 and +0.015 m s⁻¹ |
+| the same state on a grid twice as fine | none over 3 days: it swings between -0.02 and +0.02 m s⁻¹ |
 
 - **It is not local to the advection term.** Summed over the planet, the discrete advection gives a torque of the other sign. The rest arises where the two panels of the grid meet:
   each panel steps its own copy of the overlap, their fluxes differ, and mass leaks through the seam at about 50 m of depth per day (of 4,000 km).
