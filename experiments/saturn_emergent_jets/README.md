@@ -79,7 +79,7 @@ Nobody has measured the scale at which Saturn's turbulence gets its energy. Thes
 
 So 2,000–3,000 km is the best guess if convection or small eddies feed the jets, and 6,000 km or more if baroclinic
 instability of large scales does. The first cases, at 3,700 km, are a little above the first range. ℓ = 120 (3,050 km) is at its edge.
-With the 24 cells per wavelength that weakly damped runs need (see "The spurious torque"), it takes a 0.125° grid, and 0.25° can carry ℓ = 60.
+At 12 cells per wavelength it takes a 0.25° grid, and 0.5° can carry ℓ = 60.
 
 For the power, what is measured is the rate at which eddies feed the jets at cloud level: 3.3 × 10⁻⁵ W kg⁻¹ in the southern hemisphere
 ([Del Genio et al. 2007](https://doi.org/10.1016/j.icarus.2007.02.013) (not read in full)), and 4 × 10⁻⁵ to 1.4 × 10⁻⁴ W kg⁻¹ poleward of 66° (Read et al. 2022).
@@ -89,23 +89,21 @@ al. (2020) passes only 2 × 10⁻⁶ W kg⁻¹ upscale.
 ## Runs to a steady state
 
 The first cases stop at 2,000 days, and with an undamped zonal mean nothing guarantees that the jets settle. In these, the
-stirring is exactly isotropic (`SATURN_STIR_ZONAL=true`), and all winds and the buoyancy of the eddies are damped at one slow rate, so
-the total energy has to level off within a few damping times.
+stirring is exactly isotropic (`SATURN_STIR_ZONAL=true`), and all the damping is slow and acts on the jets too, so the total energy has to level off.
 
-| case | grid | stirring | damping | length | question |
-|---|---|---|---|---|---|
-| iso60 | 0.25° | ℓ = 60 (6,100 km), 10⁻⁴ W kg⁻¹ | 400 days | 3,000 days | which jets does isotropic stirring settle on? |
-| iso120 | 0.125° | ℓ = 120 (3,050 km), 10⁻⁴ W kg⁻¹ | 400 days | 3,000 days, in parts | does the stirring scale matter? Only if iso60 has no large spurious torque |
+These run on the latitude-longitude grid between walls at ±80°, at 0.5°, because the Yin-Yang grid exerts too large a torque when the damping is weak (next section).
+All are stirred at ℓ = 60 (6,100 km) with 10⁻⁴ W kg⁻¹ for 2,000 days, 12 cells per wavelength. The first two follow "What would make the jets look like Saturn's?".
 
-With what "What would make the jets look like Saturn's?" suggests, stirred like iso60. The upper layer and the eddies are not damped directly:
+| case | deep layer | damping | question |
+|---|---|---|---|
+| ll_saturnlike | thinned by 0.8 at the poles | deep drag of 500 days beyond 33°, nothing else | do strong, close jets and a wide equatorial jet form together? |
+| ll_flat | uniform | the same | what does the thinning do? |
+| ll_uniform | thinned by 0.8 | everything but the zonal-mean buoyancy, 1,000 days | what does the drag do? This is the damping that worked best in the quasi-geostrophic model |
 
-| case | deep layer | deep drag | length | question |
-|---|---|---|---|---|
-| saturnlike | thinned by 0.8 at the poles | 500 days, beyond 33° | 2,000 days | do strong, close jets and a wide equatorial jet form together? |
-| saturnlike_flat | uniform | 500 days, beyond 33° | 2,000 days | what does the thinning do? |
+If one of them comes close to Saturn, it has to be repeated at 0.25°, which takes about eight times as long, and with stirring at ℓ = 120.
 
 If all the energy went upscale and none were lost to the grid or to buoyancy, the root-mean-square wind √(ε/μ), with ε the power averaged over both layers and μ the damping
-rate, would be 42 m s⁻¹. The coarse run below keeps at least half of the input in kinetic energy.
+rate, would be 66 m s⁻¹ in ll_uniform. The coarse run below keeps at least half of the input in kinetic energy.
 
 A run counts as settled when the energies of the jets and of the eddies, which `analyze.jl` prints for ten successive parts of the
 run, show no trend over the last three, and the jets keep their latitudes.
@@ -127,12 +125,27 @@ Tests on CPU, continuing the state of the coarse run at day 240 (12 cells per st
 | linear dynamics | levels off after a day |
 | the same state on a grid twice as fine | none over 3 days: it swings between -0.02 and +0.02 m s⁻¹ |
 
-- **It is not local to the advection term.** Summed over the planet, the discrete advection gives a torque of the other sign. The rest arises where the two panels of the grid meet:
+- **Advection is not the main cause.** Summed over the planet, the discrete advection gives a torque of the other sign. The rest arises where the two panels of the grid meet:
   each panel steps its own copy of the overlap, their fluxes differ, and mass leaks through the seam at about 50 m of depth per day (of 4,000 km).
   Oceananigans' conservation fixer returns the mass, but uniformly, so not where it was lost.
 - **Balanced steady jets do not cause it.** With no eddies the drift stops after a day.
-- **The remedy is resolution:** about 24 cells per stirring wavelength instead of 12. The test is short, so a long run has to confirm it. Watch
-  "spurious rotation removed so far" in the log: it should change by much less than what the damping takes from the jets.
+- **Resolution is not enough.** A run at 0.25° with 24 cells per stirring wavelength, deep drag and a thinned deep layer (the first two options of `ll_saturnlike`, on the Yin-Yang grid)
+  had 23 m s⁻¹ removed by day 370. That came in jumps of up to 10 m s⁻¹ within 20 days, 0.1 m s⁻¹ per day on average from day 200 to 300.
+- **Where the mass goes:** in the zonal means of both weakly damped runs, the depth-integrated meridional flow has a source or a sink at the equator. There, at
+  longitudes ±135°, the ends of one panel meet the other. The fixer spreads the opposite over the planet. The Coriolis force on the flow between the two
+  gives a torque with the sign and the timing of the jumps, and the right size within a factor of two. In the runs with 5-day eddy damping it is hardly there.
+- **The correction does not repair this,** because the torque does not have the shape of a solid-body rotation. What is left pushes the equator westward.
+
+The remedy is `SATURN_GRID=latlon`, latitudes and longitudes between walls, with momentum advected in flux form. It has no joins and conserves mass to round-off. The state of day 240 again, at 1°:
+
+| grid and momentum advection | drift (m s⁻¹ per day) |
+|---|---|
+| Yin-Yang, vector-invariant WENO | -0.022 to -0.028 |
+| latitude-longitude, vector-invariant WENO | +0.015 |
+| latitude-longitude, flux-form WENO | -0.0003 |
+| the same, with the deep layer thinned by 0.8 | -0.0006 |
+
+It has no poles, so it cannot carry polar vortices, and the hexagon's jet at 76° is close to a wall. The short cells near 80° make the time step four times shorter.
 
 ## Checked
 
@@ -143,6 +156,7 @@ Tests on CPU, continuing the state of the coarse run at day 240 (12 cells per st
 - **Deep drag:** after one application, winds in the lower layer beyond 33° decay at the set rate, those at the equator not at all, and the angular
   momentum changes by what the drag takes.
 - **Thinned deep layer:** at 2° the planet stays at rest, with winds below 10⁻¹³ m s⁻¹ after 20 steps.
+- **Latitude-longitude grid:** at 1°, 10 days from rest with stirring and deep drag remove 0.001 m s⁻¹ of rotation in all.
 - **Isotropy:** with m = 0 kept, 400 draws at ℓ = 20 have the same variance eastward and northward in every 20° band of latitude,
   within 4%, and no correlation between the two.
 - **GPU:** 2,000 days at 0.25° take 10.3 hours on one V100, or 370 SU on Gadi.

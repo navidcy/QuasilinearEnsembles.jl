@@ -13,7 +13,9 @@
 # | variable                   | default | meaning                                                          |
 # |----------------------------|---------|------------------------------------------------------------------|
 # | `SATURN_ARCH`              | `CPU`   | `GPU` or `CPU`                                                   |
-# | `SATURN_NPHI`              | `360`   | cells per Yin-Yang panel in latitude (0.25°)                     |
+# | `SATURN_GRID`              | `yinyang` | `yinyang`, or `latlon`: latitudes and longitudes between two walls, which conserves angular momentum much better |
+# | `SATURN_WALL_LATITUDE`     | `80`    | latitude of the walls of `latlon`                                |
+# | `SATURN_NPHI`              | `360`   | cells per 90° of latitude (0.25°)                                |
 # | `SATURN_LD_KM`             | `1000`  | deformation radius of each layer at 74°N, √(g'H)/f (km)          |
 # | `SATURN_STIR_DEGREE`       | `100`   | spherical-harmonic degree ℓ of the stirring (wavelength 2πa/ℓ)   |
 # | `SATURN_STIR_WIDTH`        | `1`     | it covers the degrees ℓ ± this                                   |
@@ -52,6 +54,8 @@ getfloat(name, default) = parse(Float64, getenv(name, default))
 getint(name, default) = parse(Int, getenv(name, default))
 
 use_gpu     = getenv("SATURN_ARCH", "CPU") == "GPU"
+grid_name   = getenv("SATURN_GRID", "yinyang")
+wall        = getfloat("SATURN_WALL_LATITUDE", 80)
 Nφ          = getint("SATURN_NPHI", 360)
 L_d         = getfloat("SATURN_LD_KM", 1000) * kilometers
 stir_degree = getint("SATURN_STIR_DEGREE", 100)
@@ -75,6 +79,9 @@ prefix      = getenv("SATURN_OUTPUT", "saturn_emergent_jets")
 use_gpu && @eval using CUDA
 arch = use_gpu ? GPU() : CPU()
 
+grid_name in ("yinyang", "latlon") || error("SATURN_GRID must be yinyang or latlon; got $grid_name.")
+const panels = grid_name == "yinyang"
+
 # ## Saturn
 #
 # The mean radius and planetocentric latitudes, as in the experiments with the observed winds.
@@ -96,7 +103,12 @@ const f₀ = 2Ω * sind(74) # the latitude of FI17's channel
 const h = 2000kilometers
 const Δb = 2 * (f₀ * L_d)^2 / h
 
-grid = YinYangGrid(arch; size = (3Nφ, Nφ, 2), halo = (5, 5, 5), radius, z = [-2h, -h, 0])
+# Angular momentum is not conserved where the two panels of the Yin-Yang grid meet. With strong eddies that can exert a torque as large as
+# the drag on the jets. The latitude-longitude grid has no such joins. It ends at walls, and it needs a shorter time step.
+
+vertical = (halo = (5, 5, 5), radius, z = [-2h, -h, 0])
+grid = panels ? YinYangGrid(arch; size = (3Nφ, Nφ, 2), vertical...) :
+                LatitudeLongitudeGrid(arch; size = (4Nφ, round(Int, 2wall / 90 * Nφ), 2), longitude = (-180, 180), latitude = (-wall, wall), vertical...)
 
 # If the lower layer is thinner towards the poles, fluid that moves poleward in it is squeezed, which acts as an extra β in that layer
 # alone. FI17 need such a β for a polar jet as strong as Saturn's. With a thickness h exp(-γ sin²φ) it is 2γ sin²φ times the
@@ -111,24 +123,26 @@ end
 # The time step resolves internal gravity waves, at most as fast as f₀ L_d, on a wind of up to
 # 200 m/s. The external gravity waves are substepped.
 
-Δx_min = radius * deg2rad(90 / Nφ) * cosd(47)
+Δx_min = radius * deg2rad(90 / Nφ) * cosd(panels ? 47 : wall - 45 / Nφ)
 Δt = getfloat("SATURN_DT", 0.5 * Δx_min / (f₀ * L_d + 200))
 substeps = max(5, ceil(Int, 2Δt * sqrt(2g * h) / (0.7 * Δx_min)))
 free_surface = SplitExplicitFreeSurface(; substeps, gravitational_acceleration = g, extend_halos = false)
 
 # Vertical advection is centred, because upwinding between two levels would mix the stratification away.
-# Horizontal advection is WENO, with no other small-scale dissipation.
+# Horizontal advection is WENO, with no other small-scale dissipation. The vector-invariant form, which the Yin-Yang grid needs, exerts a
+# small torque of its own. The flux form does so much less.
 
 weno = WENOVectorInvariant(order = 5)
-momentum_advection = VectorInvariant(vorticity_scheme = weno.vorticity_scheme,
+vector_invariant = VectorInvariant(vorticity_scheme = weno.vorticity_scheme,
                                      vorticity_stencil = weno.vorticity_stencil,
                                      vertical_advection_scheme = Centered(),
                                      kinetic_energy_gradient_scheme = weno.kinetic_energy_gradient_scheme,
                                      divergence_scheme = weno.divergence_scheme,
                                      upwinding = weno.upwinding)
+flux_form = FluxFormAdvection(WENO(order = 5), WENO(order = 5), Centered())
 
-model = HydrostaticFreeSurfaceModel(grid; free_surface, momentum_advection,
-                                    tracer_advection = FluxFormAdvection(WENO(order = 5), WENO(order = 5), Centered()),
+model = HydrostaticFreeSurfaceModel(grid; free_surface, tracer_advection = flux_form,
+                                    momentum_advection = panels ? vector_invariant : flux_form,
                                     buoyancy = BuoyancyTracer(), tracers = :b,
                                     coriolis = HydrostaticSphericalCoriolis(rotation_rate = Ω),
                                     timestepper = :SplitRungeKutta3)
@@ -137,12 +151,16 @@ u, v, w = model.velocities
 b = model.tracers.b
 η = model.free_surface.displacement
 
+# The parts of a field on each panel
+
+regions(field) = panels ? [getregion(field, r) for r in 1:number_of_regions(grid)] : [field]
+
 # A solid-body rotation of 1 m/s at the equator, in the panels' own directions, is needed below.
 
 set!(model, u = (λ, φ, z) -> cosd(φ), v = 0)
 solid_body = (u = similar(u), v = similar(v))
-for name in keys(solid_body), r in 1:number_of_regions(grid)
-    parent(getregion(solid_body[name], r)) .= parent(getregion(model.velocities[name], r))
+for name in keys(solid_body), (S, V) in zip(regions(solid_body[name]), regions(model.velocities[name]))
+    parent(S) .= parent(V)
 end
 
 # The lower layer's buoyancy is zero, so that a sloping bottom makes no pressure gradient at rest.
@@ -150,7 +168,7 @@ end
 set!(model, u = 0, v = 0, b = (λ, φ, z) -> z > -h ? Δb : 0.0)
 
 simulation = Simulation(model; Δt, stop_time = stop_days * days)
-add_conservation_fixer!(simulation)
+panels && add_conservation_fixer!(simulation)
 
 # ## Stirring and damping
 #
@@ -159,9 +177,11 @@ add_conservation_fixer!(simulation)
 # every direction, and it is white in time. By default the harmonics with m = 0, 1 in 2ℓ + 1 of them, are left out, so the
 # stirring never pushes the zonal mean itself. `SATURN_STIR_ZONAL=true` keeps them, for exact isotropy.
 
-regions(field) = [getregion(field, r) for r in 1:number_of_regions(grid)]
+# On the latitude-longitude grid the stirring fades out over the last 5° before the walls, so that it pushes nothing through them.
 
-stirring = RingForcing(grid; forcing_wavenumber = stir_degree, width = stir_width,
+fade(λ, φ) = sind(90 * clamp((wall - abs(φ)) / 5, 0, 1))^2
+
+stirring = RingForcing(grid; forcing_wavenumber = stir_degree, width = stir_width, envelope = panels ? nothing : fade,
                        energy_injection_rate = stir_power, rng = Xoshiro(hash((seed, restart))))
 
 stir_zonal || let column = 1
@@ -225,7 +245,7 @@ end
 # Apart from that drag, no torque acts on the planet, but the discrete momentum advection exerts one, and with an undamped
 # zonal mean it adds up: without a correction the whole planet slowly spins up eastward. So the angular momentum, of the
 # wind and of the displaced mass, is held at zero, plus what the deep drag has added. That is done by removing a solid-body
-# rotation, u = U cos φ, together with the surface displacement in balance with it, η = (Ωa/g) U (cos²φ - 2/3). What has
+# rotation, u = U cos φ, together with the surface displacement in balance with it, η = (Ωa/g) U (cos²φ - ⟨cos²φ⟩). What has
 # been removed is logged.
 
 area_mean(operation) = (a = Field(Average(operation)); compute!(a); first(Array(interior(getregion(a, 1)))))
@@ -243,9 +263,11 @@ const upper_share = area_mean(upper)
 const mean_depth = h / upper_share
 surface_mean(operation) = area_mean(operation * upper) / upper_share
 
-# Angular momentum of the wind and of the mass per unit of U, with ⟨(cos²φ - 2/3)²⟩ = 4/45
+# Angular momentum of the wind and of the mass per unit of U. On the whole sphere ⟨cos²φ⟩ = 2/3, with a variance of 4/45.
 
-const spin_inertia = area_mean(solid_body.u^2) + area_mean(solid_body.v^2) + (Ω * radius)^2 / (g * mean_depth) * 4 / 45
+const mean_cos²φ = surface_mean(cos²φ)
+const spin_inertia = area_mean(solid_body.u^2) + area_mean(solid_body.v^2) +
+                     (Ω * radius)^2 / (g * mean_depth) * (surface_mean(cos²φ * cos²φ) - mean_cos²φ^2)
 
 spin_removed = Ref(0.0) # m/s at the equator
 spin_due = Ref(0.0) # what the deep drag has added, also in m/s
@@ -267,7 +289,7 @@ function fix_angular_momentum!()
         parent(V) .-= spin .* parent(S)
     end
     for (E, C) in zip(regions(η), regions(cos²φ))
-        interior(E) .-= spin * Ω * radius / g .* (view(interior(C), :, :, 1:1) .- 2 / 3)
+        interior(E) .-= spin * Ω * radius / g .* (view(interior(C), :, :, 1:1) .- mean_cos²φ)
     end
     spin_removed[] += spin
     return nothing
@@ -338,8 +360,9 @@ isfinite(checkpoint_days) && add_callback!(simulation, save_state, TimeInterval(
 @inline ζᶜᶜᶜ(i, j, k, grid, u, v) = ℑxyᶜᶜᵃ(i, j, k, grid, ζ₃ᶠᶠᶜ, u, v)
 ζ = Field(KernelFunctionOperation{Center, Center, Center}(ζᶜᶜᶜ, grid, u, v))
 
-uₑ, vₙ = remapped_field((u, v))
-bₑ, ζₑ = remapped_field(b), remapped_field(ζ)
+centred(field) = Field(@at (Center, Center, Center) 1 * field)
+uₑ, vₙ = panels ? remapped_field((u, v)) : (centred(u), centred(v))
+bₑ, ζₑ = panels ? (remapped_field(b), remapped_field(ζ)) : (centred(b), ζ)
 average(operand) = Field(Average(operand, dims = 1))
 
 simulation.output_writers[:means] =
@@ -362,6 +385,7 @@ function progress(sim)
     ū = Array(interior(compute!(average(uₑ)), 1, :, :))
     @info @sprintf("t = %.0f days, zonal-mean wind %.1f to %.1f m/s above and %.1f to %.1f below, max|u| = %.1f m/s, least static stability %.2f, spurious rotation removed so far %.3f m/s, wall %s",
                    time(sim) / days, extrema(ū[:, 2])..., extrema(ū[:, 1])..., maximum(abs, u), minimum(stratification) / Δb, spin_removed[], prettytime(elapsed))
+    flush(stderr) # so that the log of a running job is up to date
     isfinite(maximum(abs, u)) || error("the run blew up")
     return nothing
 end
