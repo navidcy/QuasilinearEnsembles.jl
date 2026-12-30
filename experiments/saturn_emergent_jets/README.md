@@ -143,7 +143,7 @@ The remedy is `SATURN_GRID=latlon`, latitudes and longitudes between walls, with
 | Yin-Yang, vector-invariant WENO | -0.022 to -0.028 |
 | latitude-longitude, vector-invariant WENO | +0.015 |
 | latitude-longitude, flux-form WENO | -0.0003 |
-| the same, with the deep layer thinned by 0.8 | -0.0006 |
+| the same, with the deep layer thinned by 0.8 | less than 0.0001 over one day; it swings by 0.0003 m s⁻¹ |
 
 It has no poles, so it cannot carry polar vortices, and the hexagon's jet at 76° is close to a wall. The short cells near 80° make the time step four times shorter.
 
@@ -156,7 +156,7 @@ It has no poles, so it cannot carry polar vortices, and the hexagon's jet at 76�
 - **Deep drag:** after one application, winds in the lower layer beyond 33° decay at the set rate, those at the equator not at all, and the angular
   momentum changes by what the drag takes.
 - **Thinned deep layer:** at 2° the planet stays at rest, with winds below 10⁻¹³ m s⁻¹ after 20 steps.
-- **Latitude-longitude grid:** at 1°, 10 days from rest with stirring and deep drag remove 0.001 m s⁻¹ of rotation in all.
+- **Latitude-longitude grid:** at 1°, 10 days from rest with stirring and deep drag remove at most 0.001 m s⁻¹ of rotation in all, with and without the thinning.
 - **Isotropy:** with m = 0 kept, 400 draws at ℓ = 20 have the same variance eastward and northward in every 20° band of latitude,
   within 4%, and no correlation between the two.
 - **GPU:** 2,000 days at 0.25° take 10.3 hours on one V100, or 370 SU on Gadi.
