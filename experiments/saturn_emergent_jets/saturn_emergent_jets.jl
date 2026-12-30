@@ -21,6 +21,8 @@
 # | `SATURN_STIR_ZONAL`        | `false` | keep the zonally symmetric (m = 0) part of the stirring, which makes it exactly isotropic |
 # | `SATURN_EDDY_DAMPING_DAYS` | `5`     | damping time of the departures from the zonal mean (`Inf`: none) |
 # | `SATURN_MEAN_DAMPING_DAYS` | `Inf`   | damping time of the zonal-mean wind (`Inf`: none)                |
+# | `SATURN_DEEP_DRAG_DAYS`    | `Inf`   | damping time of all winds in the lower layer only (`Inf`: none)  |
+# | `SATURN_DRAG_FREE_LATITUDE` | `0`    | no deep drag closer to the equator than this (degrees; `0`: drag everywhere) |
 # | `SATURN_SPLIT_STEPS`       | `4`     | stir and damp once every so many time steps                      |
 # | `SATURN_SEED`              | `1234`  | seed of the stirring                                             |
 # | `SATURN_STOP_DAYS`         | `1000`  | run length (days), counted from the start of the first run       |
@@ -56,6 +58,8 @@ stir_power  = getfloat("SATURN_STIR_POWER", 1e-4)
 stir_zonal  = parse(Bool, getenv("SATURN_STIR_ZONAL", false))
 eddy_days   = getfloat("SATURN_EDDY_DAMPING_DAYS", 5)
 mean_days   = getfloat("SATURN_MEAN_DAMPING_DAYS", Inf)
+deep_days   = getfloat("SATURN_DEEP_DRAG_DAYS", Inf)
+drag_free   = getfloat("SATURN_DRAG_FREE_LATITUDE", 0)
 split_steps = getint("SATURN_SPLIT_STEPS", 4)
 seed        = getint("SATURN_SEED", 1234)
 stop_days   = getfloat("SATURN_STOP_DAYS", 1000)
@@ -186,10 +190,28 @@ function damp!(field, mean, eddy_factor, mean_factor)
     return nothing
 end
 
-# No torque acts on the planet, but the discrete momentum advection exerts one, and with an undamped zonal mean it adds up:
-# without a correction the whole planet slowly spins up eastward. So the angular momentum, of the wind and of the
-# displaced mass, is held at zero by removing a solid-body rotation, u = U cos φ, together with the surface
-# displacement in balance with it, η = (Ωa/g) U (cos²φ - 2/3). What has been removed is logged.
+# Drag in the lower layer alone stands for the magnetic drag deep in the planet. A column parallel to the rotation axis
+# reaches that depth only outside some latitude, so the drag can be left out near the equator (Liu & Schneider 2010, J. Atmos. Sci. 67,
+# 3652–3672, with 1/(100 days) poleward of 33°). It changes from none to full over about 5° of latitude.
+
+const deep_drag = isfinite(deep_days)
+const τ = split_steps * Δt
+drag_rate(λ, φ, z) = z > -h ? 0.0 : (drag_free > 0 ? (1 + tanh((abs(φ) - drag_free) / 2.5)) / 2 : 1.0) / (deep_days * days)
+drag_rates = (u = similar(u), v = similar(v))
+deep_drag && foreach(rate -> (set!(rate, drag_rate); fill_halo_regions!(rate)), drag_rates)
+
+function drag!(field, rate)
+    for (F, R) in zip(regions(field), regions(rate))
+        interior(F) .*= exp.(-τ .* interior(R))
+    end
+    return nothing
+end
+
+# Apart from that drag, no torque acts on the planet, but the discrete momentum advection exerts one, and with an undamped
+# zonal mean it adds up: without a correction the whole planet slowly spins up eastward. So the angular momentum, of the
+# wind and of the displaced mass, is held at zero, plus what the deep drag has added. That is done by removing a solid-body
+# rotation, u = U cos φ, together with the surface displacement in balance with it, η = (Ωa/g) U (cos²φ - 2/3). What has
+# been removed is logged.
 
 area_mean(operation) = (a = Field(Average(operation)); compute!(a); first(Array(interior(getregion(a, 1)))))
 
@@ -197,15 +219,22 @@ cos²φ = CenterField(grid)
 displacement = CenterField(grid) # η, which is at the surface, moved to the cell centres
 set!(cos²φ, (λ, φ, z) -> cosd(φ)^2)
 spin_removed = Ref(0.0) # m/s at the equator
+spin_due = Ref(0.0) # what the deep drag has added, also in m/s
 
-function fix_angular_momentum!()
+# The total angular momentum, as the solid-body rotation that would carry it
+
+function total_spin()
     for (D, E) in zip(regions(displacement), regions(η))
         interior(D) .= view(interior(E), :, :, 1:1)
     end
     relative = area_mean(u * solid_body.u) + area_mean(v * solid_body.v)
     planetary = Ω * radius * area_mean(displacement * cos²φ) / 2h
     ## Angular momentum of the wind and of the mass per unit of U, with ⟨cos²φ⟩ = 2/3 and ⟨(cos²φ - 2/3)²⟩ = 4/45
-    spin = (relative + planetary) / (2 / 3 + (Ω * radius)^2 / (2g * h) * 4 / 45)
+    return (relative + planetary) / (2 / 3 + (Ω * radius)^2 / (2g * h) * 4 / 45)
+end
+
+function fix_angular_momentum!()
+    spin = total_spin() - spin_due[]
     for name in keys(solid_body), (V, S) in zip(regions(model.velocities[name]), regions(solid_body[name]))
         parent(V) .-= spin .* parent(S)
     end
@@ -216,14 +245,19 @@ function fix_angular_momentum!()
     return nothing
 end
 
-const τ = split_steps * Δt
-
 function stir_and_damp!(sim)
     eddy_factor, mean_factor = exp(-τ / (eddy_days * days)), exp(-τ / (mean_days * days))
     zonal_means!()
     damp!(u, means.u, eddy_factor, mean_factor)
     damp!(v, means.v, eddy_factor, mean_factor)
     damp!(b, means.b, eddy_factor, 1)
+
+    if deep_drag
+        before = total_spin()
+        drag!(u, drag_rates.u)
+        drag!(v, drag_rates.v)
+        spin_due[] += total_spin() - before
+    end
 
     draw!(stirring)
     kick!(u, stirring.fu, sqrt(τ))
@@ -263,6 +297,8 @@ if !isempty(restart)
     end
     reconcile_free_surface!(model.free_surface, grid, model.clock, model.velocities)
 end
+
+deep_drag && (spin_due[] = total_spin()) # not zero after a restart
 
 isfinite(checkpoint_days) && add_callback!(simulation, save_state, TimeInterval(checkpoint_days * days))
 
@@ -304,7 +340,7 @@ end
 
 add_callback!(simulation, progress, TimeInterval(10days))
 
-@info @sprintf("%s: L_d = %.0f km, %sstirring at ℓ = %d ± %d (%.0f km) with %.1e W/kg, eddies damped over %g days, zonal-mean wind over %g days, Δt = %.0f s, %d substeps, stir every %d steps",
-               summary(grid), L_d / 1e3, stir_zonal ? "isotropic " : "", stir_degree, stir_width, 2π * radius / stir_degree / 1e3, stir_power, eddy_days, mean_days, Δt, substeps, split_steps)
+@info @sprintf("%s: L_d = %.0f km, %sstirring at ℓ = %d ± %d (%.0f km) with %.1e W/kg, eddies damped over %g days, zonal-mean wind over %g days, deep winds over %g days beyond %g° latitude, Δt = %.0f s, %d substeps, stir every %d steps",
+               summary(grid), L_d / 1e3, stir_zonal ? "isotropic " : "", stir_degree, stir_width, 2π * radius / stir_degree / 1e3, stir_power, eddy_days, mean_days, deep_days, drag_free, Δt, substeps, split_steps)
 
 run!(simulation)

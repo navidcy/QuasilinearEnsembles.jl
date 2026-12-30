@@ -27,7 +27,7 @@ sphere, fully nonlinear.
 - **Stirring at 3,700 km** is 14 cells at 0.25°. FI17's shortest waves would need a finer grid.
 - **Exact isotropy** needs the m = 0 part of the stirring too, 1 in 2ℓ + 1 harmonics. `SATURN_STIR_ZONAL=true` keeps it.
 - **With the planetary β alone, FI17 get about 30 m s⁻¹** at 74°N, for one jet in a channel 10,000 km wide. They need 6.9 times that β for the observed
-  98.7 m s⁻¹. So weaker polar jets than Saturn's are expected here. A larger β in the lower layer is the next step.
+  98.7 m s⁻¹. So weaker polar jets than Saturn's are expected here. See "What would make the jets look like Saturn's?".
 - **It takes long:** about 1,000 days in FI17.
 
 ## Details of the implementation
@@ -156,6 +156,46 @@ and are still strengthening at day 216. Over days 166 to 216:
 - An eastward jet of 21 m s⁻¹ at the equator in the upper layer, with westward flow below it.
 - Westward flow of up to about 20 m s⁻¹ around 70° in both hemispheres, the same in both layers. Saturn's jets there are eastward.
 - Weak eastward jets of 2 to 7 m s⁻¹ in between. The eddies hold about seven times the jets' energy, and no single wave dominates.
+
+## What would make the jets look like Saturn's?
+
+The weakly damped run against the cloud-level winds of García-Melendo et al. (2011). The run's numbers have the caveat above.
+
+| | Saturn | weakly damped run |
+|---|---|---|
+| equatorial jet, upper layer | 385 m s⁻¹, more than half of that within 16° of the equator | 36 m s⁻¹, within 3° |
+| eastward jets beyond 25° of latitude | 84 to 144 m s⁻¹, about 14° apart | 7 to 22 m s⁻¹, about 26° apart |
+| rms of the zonal-mean wind about its mean, beyond 25° | 43 m s⁻¹ | 15 m s⁻¹ (beyond 30°) |
+| β - ∂²U/∂y² | negative over 39% of the latitudes between 5° and 75° | positive everywhere |
+
+`two_layer_beta_plane.jl` is a fast quasi-geostrophic model of mid-latitudes, 79° of latitude wide, for trying settings. In it, 2,000 days with stirring at 6,100 km and 10⁻⁴ W kg⁻¹
+unless stated give:
+
+| case | distance between eastward jets | rms wind of the jets (m s⁻¹) | eastward jets (m s⁻¹) | β - ∂²U/∂y² < 0 |
+|---|---|---|---|---|
+| uniform damping, 400 days | 26° | 25 | 47 | nowhere |
+| uniform damping, 1,000 days, L_d = 1,000 km | 39° | 41 | 80 | nowhere |
+| uniform damping, 2,000 days | 26° | 53 | 94 | 1% |
+| drag on the deep layer alone, 500 / 100 / 20 days | 26 / 20 / 13° | 41 / 16 / 4 | 70 / 25 / 2 | 2% / nowhere / nowhere |
+| deep layer 10 times as thick, uniform damping, 2,000 days | 13° | 16 | 25 | 3% |
+| uniform damping, 1,000 days, L_d = 1,000 km, and a deep layer with an extra β of 4 × 10⁻¹² m⁻¹ s⁻¹ | 20° | 41 | 75 | 14% |
+| the same, 6.5 × 10⁻¹² m⁻¹ s⁻¹ | 26° | 42 | 81 | 7% |
+| the same, 1.44 × 10⁻¹¹ m⁻¹ s⁻¹ (FI17's value) | 16° | 40 | 72 | 45% |
+| eddies damped over 5 days, zonal mean undamped, L_d = 1,000 km, 4,000 days | 8° | 7 | 9 | 20% |
+| the same, with the extra β of 1.44 × 10⁻¹¹ m⁻¹ s⁻¹ (FI17's recipe) | 11° | 32, still growing | 53 | 61% |
+
+Several of these are still changing slowly, and a domain with only 2 to 6 jets makes the distances uncertain by a jet either way.
+
+- **Power and damping alone do not do it.** They make the jets faster, but faster jets are also farther apart, as the Rhines scale √(U/β) says. The two layers
+  move together, so drag on the deep layer brakes both.
+- **A deep layer with a stronger gradient of potential vorticity does.** It lets the jets be as strong and nearly as close as Saturn's. Such a gradient
+  arises if the deep layer thins towards the poles. FI17 need it for the jet at 74°N, and call it a topographic β. What it stands for on Saturn is not known, so it is a fit
+  and not a prediction. [Thomson and McIntyre (2016)](https://doi.org/10.1175/JAS-D-14-0370.1) (not read in full) get steady, nearly straight jets on Jupiter by prescribing jets in the deep layer instead.
+- **The strong, wide equatorial jet needs a deep drag that spares the equator.** In the general circulation model of [Liu and Schneider (2010)](https://doi.org/10.1175/2010JAS3492.1),
+  Saturn gets an eastward equatorial jet of about 230 m s⁻¹ with a drag of 1/(100 days) poleward of 33° only, and their Jupiter
+  gets none when the same drag acts everywhere. `SATURN_DEEP_DRAG_DAYS` and `SATURN_DRAG_FREE_LATITUDE` do this here. No long run has used them.
+
+Not yet in the model of the whole planet: the thinning of the deep layer.
 
 ## Running
 
