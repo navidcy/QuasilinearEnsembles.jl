@@ -238,6 +238,11 @@ deformation radius to steady it, so its waves grow at 1.13 and 1.28 per day in l
 1 day removes only 1 per day. The theory gives the runs' wavenumbers (16 and 17 to 18) and drift (58 m s⁻¹, against
 54 for m = 15). At 0.6 times the jet they grow at 0.63 to 0.74 per day, so the hold wins.
 
+Measurements over days 900 to 1,000 support this. With the full deep wind, rms v in the deep layer is 85% of that in the upper
+layer (8.7 of 10.3 m s⁻¹ for m = 15, 12.5 of 14.7 for m = 17), and the deep jet ends faster than the upper one. In the decagon
+run the deep layer has almost no waves (0.03 m s⁻¹), and the upper jet keeps its width to within 3% (3,400 km at half its
+height, 3,300 at the start).
+
 **What a one-jet model gives.** It solves the upper level's equations over a deep wind held fixed, in a band of latitude.
 It is a guide only, and gives one side more than the full model: 7 and 8 for the hexagon jet with and without the shift, not 6
 and 7, and 11 in the south where the full model gives 10.
