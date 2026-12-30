@@ -23,6 +23,7 @@
 # | `SATURN_MEAN_DAMPING_DAYS` | `Inf`   | damping time of the zonal-mean wind (`Inf`: none)                |
 # | `SATURN_DEEP_DRAG_DAYS`    | `Inf`   | damping time of all winds in the lower layer only (`Inf`: none)  |
 # | `SATURN_DRAG_FREE_LATITUDE` | `0`    | no deep drag closer to the equator than this (degrees; `0`: drag everywhere) |
+# | `SATURN_DEEP_THINNING`     | `0`     | share of the lower layer's thickness that is gone at the poles, 0 to 0.9; it thins as exp(-γ sin²φ) |
 # | `SATURN_SPLIT_STEPS`       | `4`     | stir and damp once every so many time steps                      |
 # | `SATURN_SEED`              | `1234`  | seed of the stirring                                             |
 # | `SATURN_STOP_DAYS`         | `1000`  | run length (days), counted from the start of the first run       |
@@ -35,6 +36,7 @@
 
 using Oceananigans
 using Oceananigans.Units
+using Oceananigans.ImmersedBoundaries: PartialCellBottom
 using Oceananigans.BoundaryConditions: fill_halo_regions!
 using Oceananigans.Models.HydrostaticFreeSurfaceModels: reconcile_free_surface!
 using Oceananigans.MultiRegion: remapped_field, number_of_regions, getregion
@@ -60,6 +62,7 @@ eddy_days   = getfloat("SATURN_EDDY_DAMPING_DAYS", 5)
 mean_days   = getfloat("SATURN_MEAN_DAMPING_DAYS", Inf)
 deep_days   = getfloat("SATURN_DEEP_DRAG_DAYS", Inf)
 drag_free   = getfloat("SATURN_DRAG_FREE_LATITUDE", 0)
+deep_thinning = getfloat("SATURN_DEEP_THINNING", 0)
 split_steps = getint("SATURN_SPLIT_STEPS", 4)
 seed        = getint("SATURN_SEED", 1234)
 stop_days   = getfloat("SATURN_STOP_DAYS", 1000)
@@ -94,6 +97,16 @@ const h = 2000kilometers
 const Δb = 2 * (f₀ * L_d)^2 / h
 
 grid = YinYangGrid(arch; size = (3Nφ, Nφ, 2), halo = (5, 5, 5), radius, z = [-2h, -h, 0])
+
+# If the lower layer is thinner towards the poles, fluid that moves poleward in it is squeezed, which acts as an extra β in that layer
+# alone. FI17 need such a β for a polar jet as strong as Saturn's. With a thickness h exp(-γ sin²φ) it is 2γ sin²φ times the
+# planetary β. With γ = 1.6, which leaves a fifth of the thickness at the poles, that is 1.6 times the planetary one at 45° and 3 times at 74°,
+# where FI17 use 8.8. The lower layer's own deformation radius shrinks as the square root of its thickness.
+
+const γ = -log(1 - deep_thinning)
+if deep_thinning > 0
+    grid = ImmersedBoundaryGrid(grid, PartialCellBottom((λ, φ) -> -h * (1 + exp(-γ * sind(φ)^2)), 0.05))
+end
 
 # The time step resolves internal gravity waves, at most as fast as f₀ L_d, on a wind of up to
 # 200 m/s. The external gravity waves are substepped.
@@ -132,7 +145,9 @@ for name in keys(solid_body), r in 1:number_of_regions(grid)
     parent(getregion(solid_body[name], r)) .= parent(getregion(model.velocities[name], r))
 end
 
-set!(model, u = 0, v = 0, b = (λ, φ, z) -> z > -h ? 0.0 : -Δb)
+# The lower layer's buoyancy is zero, so that a sloping bottom makes no pressure gradient at rest.
+
+set!(model, u = 0, v = 0, b = (λ, φ, z) -> z > -h ? Δb : 0.0)
 
 simulation = Simulation(model; Δt, stop_time = stop_days * days)
 add_conservation_fixer!(simulation)
@@ -218,6 +233,20 @@ area_mean(operation) = (a = Field(Average(operation)); compute!(a); first(Array(
 cos²φ = CenterField(grid)
 displacement = CenterField(grid) # η, which is at the surface, moved to the cell centres
 set!(cos²φ, (λ, φ, z) -> cosd(φ)^2)
+
+# Means over the volume weight each column by its depth. The surface displacement needs a mean over the surface, which the upper
+# level gives, because its thickness is uniform.
+
+upper = CenterField(grid)
+set!(upper, (λ, φ, z) -> z > -h ? 1.0 : 0.0)
+const upper_share = area_mean(upper)
+const mean_depth = h / upper_share
+surface_mean(operation) = area_mean(operation * upper) / upper_share
+
+# Angular momentum of the wind and of the mass per unit of U, with ⟨(cos²φ - 2/3)²⟩ = 4/45
+
+const spin_inertia = area_mean(solid_body.u^2) + area_mean(solid_body.v^2) + (Ω * radius)^2 / (g * mean_depth) * 4 / 45
+
 spin_removed = Ref(0.0) # m/s at the equator
 spin_due = Ref(0.0) # what the deep drag has added, also in m/s
 
@@ -228,9 +257,8 @@ function total_spin()
         interior(D) .= view(interior(E), :, :, 1:1)
     end
     relative = area_mean(u * solid_body.u) + area_mean(v * solid_body.v)
-    planetary = Ω * radius * area_mean(displacement * cos²φ) / 2h
-    ## Angular momentum of the wind and of the mass per unit of U, with ⟨cos²φ⟩ = 2/3 and ⟨(cos²φ - 2/3)²⟩ = 4/45
-    return (relative + planetary) / (2 / 3 + (Ω * radius)^2 / (2g * h) * 4 / 45)
+    planetary = Ω * radius * surface_mean(displacement * cos²φ) / mean_depth
+    return (relative + planetary) / spin_inertia
 end
 
 function fix_angular_momentum!()
@@ -340,7 +368,7 @@ end
 
 add_callback!(simulation, progress, TimeInterval(10days))
 
-@info @sprintf("%s: L_d = %.0f km, %sstirring at ℓ = %d ± %d (%.0f km) with %.1e W/kg, eddies damped over %g days, zonal-mean wind over %g days, deep winds over %g days beyond %g° latitude, Δt = %.0f s, %d substeps, stir every %d steps",
-               summary(grid), L_d / 1e3, stir_zonal ? "isotropic " : "", stir_degree, stir_width, 2π * radius / stir_degree / 1e3, stir_power, eddy_days, mean_days, deep_days, drag_free, Δt, substeps, split_steps)
+@info @sprintf("%s: L_d = %.0f km, %sstirring at ℓ = %d ± %d (%.0f km) with %.1e W/kg, eddies damped over %g days, zonal-mean wind over %g days, deep winds over %g days beyond %g° latitude, deep layer thinned by %g at the poles, Δt = %.0f s, %d substeps, stir every %d steps",
+               summary(grid), L_d / 1e3, stir_zonal ? "isotropic " : "", stir_degree, stir_width, 2π * radius / stir_degree / 1e3, stir_power, eddy_days, mean_days, deep_days, drag_free, deep_thinning, Δt, substeps, split_steps)
 
 run!(simulation)

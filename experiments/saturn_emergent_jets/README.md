@@ -97,6 +97,13 @@ the total energy has to level off within a few damping times.
 | iso60 | 0.25° | ℓ = 60 (6,100 km), 10⁻⁴ W kg⁻¹ | 400 days | 3,000 days | which jets does isotropic stirring settle on? |
 | iso120 | 0.125° | ℓ = 120 (3,050 km), 10⁻⁴ W kg⁻¹ | 400 days | 3,000 days, in parts | does the stirring scale matter? Only if iso60 has no large spurious torque |
 
+With what "What would make the jets look like Saturn's?" suggests, stirred like iso60. The upper layer and the eddies are not damped directly:
+
+| case | deep layer | deep drag | length | question |
+|---|---|---|---|---|
+| saturnlike | thinned by 0.8 at the poles | 500 days, beyond 33° | 2,000 days | do strong, close jets and a wide equatorial jet form together? |
+| saturnlike_flat | uniform | 500 days, beyond 33° | 2,000 days | what does the thinning do? |
+
 If all the energy went upscale and none were lost to the grid or to buoyancy, the root-mean-square wind √(ε/μ), with ε the power averaged over both layers and μ the damping
 rate, would be 42 m s⁻¹. The coarse run below keeps at least half of the input in kinetic energy.
 
@@ -133,6 +140,9 @@ Tests on CPU, continuing the state of the coarse run at day 240 (12 cells per st
   half of a kick is lost.
 - **Damping:** jets 45° of latitude apart lose 3 × 10⁻⁵ of their energy in 9 days, while an m = 6 buoyancy wave decays at exactly the set rate.
 - **Restart:** a coarse run continued from its restart file goes on with the same energy.
+- **Deep drag:** after one application, winds in the lower layer beyond 33° decay at the set rate, those at the equator not at all, and the angular
+  momentum changes by what the drag takes.
+- **Thinned deep layer:** at 2° the planet stays at rest, with winds below 10⁻¹³ m s⁻¹ after 20 steps.
 - **Isotropy:** with m = 0 kept, 400 draws at ℓ = 20 have the same variance eastward and northward in every 20° band of latitude,
   within 4%, and no correlation between the two.
 - **GPU:** 2,000 days at 0.25° take 10.3 hours on one V100, or 370 SU on Gadi.
@@ -184,7 +194,8 @@ unless stated give:
 | eddies damped over 5 days, zonal mean undamped, L_d = 1,000 km, 4,000 days | 8° | 7 | 9 | 20% |
 | the same, with the extra β of 1.44 × 10⁻¹¹ m⁻¹ s⁻¹ (FI17's recipe) | 11° | 32, still growing | 53 | 61% |
 
-Several of these are still changing slowly, and a domain with only 2 to 6 jets makes the distances uncertain by a jet either way.
+Several of these are still changing slowly, and a domain with only 2 to 6 jets makes the distances uncertain by a jet either way. The case with 16° has
+been repeated with another seed for 4,000 days: it keeps 5 jets, 16° apart, with an rms wind of 42 m s⁻¹ in both of the last two quarters.
 
 - **Power and damping alone do not do it.** They make the jets faster, but faster jets are also farther apart, as the Rhines scale √(U/β) says. The two layers
   move together, so drag on the deep layer brakes both.
@@ -195,7 +206,9 @@ Several of these are still changing slowly, and a domain with only 2 to 6 jets m
   Saturn gets an eastward equatorial jet of about 230 m s⁻¹ with a drag of 1/(100 days) poleward of 33° only, and their Jupiter
   gets none when the same drag acts everywhere. `SATURN_DEEP_DRAG_DAYS` and `SATURN_DRAG_FREE_LATITUDE` do this here. No long run has used them.
 
-Not yet in the model of the whole planet: the thinning of the deep layer.
+`SATURN_DEEP_THINNING` thins the lower layer of the planet model as exp(-γ sin²φ), which gives it an extra β of 2γ sin²φ times the planetary one. With
+0.8, a fifth of the layer is left at the poles, and the extra β at 45° is 1.6 times the planetary one, or 6 × 10⁻¹² m⁻¹ s⁻¹, less than half of FI17's value. The thinner
+layer also carries less momentum there. So the planet need not behave as the quasi-geostrophic model does.
 
 ## Running
 
