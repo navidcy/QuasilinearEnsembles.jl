@@ -198,7 +198,22 @@ at about 117 m s⁻¹. That holds for another random seed, for starts from m = 6
 
 ### A decagon in the south
 
-In those runs the decagon jet stays free of waves. In linear theory (L_d = 1,100 km, no relaxation) the observed jet,
+**One 1,000-day run holds a hexagon in the north and a decagon in the south.** Its southern jet is a 150 m s⁻¹ Gaussian
+with σ = 1,400 km, over a deep wind half as strong. m = 10 leads from day 159 to the end. The north keeps the settings of
+the lasting hexagon. Runs with other random seeds, starts and nearby settings have still to show how robust this is.
+
+| σ (km) | deep wind over the wind above | southern m over the last 100 days (share of wave power) | jet at the end (m s⁻¹) | rms v (m s⁻¹) |
+|---|---|---|---|---|
+| **1,400** | **0.5** | **10 (93%)** | **146** | **4.8** |
+| 1,250 | 0.5 | 12 (46%), unsettled | 139 | 7.2 |
+| 1,118 | 0.25 | 12 (50%), unsettled | 133 | 10.3 |
+| 1,400 | 1 | 15; 16 from an m = 10 start | 140; 141 | 10.4; 9.9 |
+| 1,250 | 1 | 17; 16 from an m = 10 start | 128; 126 | 14.5; 14.8 |
+| 1,118 | 1 | 18 | 115 | 17.5 |
+
+m = 6 leads in the north in all eight runs, with 67 to 79% of the wave power.
+
+In the runs with MJ15's jet alone the decagon jet stays free of waves. In linear theory (L_d = 1,100 km, no relaxation) the observed jet,
 139 m s⁻¹ and 5.3° wide at half its height, is practically stable (at most 0.01 per day) for any deep wind from none to
 the wind above. As in the north, where MJ15's jet is stronger than the observed one, `SATURN_SOUTH_JET_SPEED` puts a
 Gaussian jet in its place. The default latitude, 56.9°S, gives its circle the length it has on Saturn.
@@ -217,14 +232,15 @@ Growth rates (per day) for 150 m s⁻¹:
 
 All of these jets are narrower than the observed one: σ = 1,400 km is 3.2° wide at half its height.
 
-**The deep jet must not be unstable by itself.** The first two 1,000-day runs, with a deep wind equal to the 150 m s⁻¹
-jet, settle at m = 15 (σ = 1,400 km) and m = 17 (1,250 km), with no decagon. Those waves come from the deep jet. It has no
+**The deep jet must not be unstable by itself.** With a deep wind equal to the 150 m s⁻¹ jet, the runs settle at 15 to 18
+sides, and an m = 10 start is lost within 50 days. Those waves come from the deep jet. It has no
 deformation radius to steady it, so its waves grow at 1.13 and 1.28 per day in linear theory, and the hold over
 1 day removes only 1 per day. The theory gives the runs' wavenumbers (16 and 17 to 18) and drift (58 m s⁻¹, against
 54 for m = 15). At 0.6 times the jet they grow at 0.63 to 0.74 per day, so the hold wins.
 
 **What a one-jet model gives.** It solves the upper level's equations over a deep wind held fixed, in a band of latitude.
-It is a guide only: for the hexagon jet it gives 7 sides with the shift and 8 without, one more than the full model.
+It is a guide only, and gives one side more than the full model: 7 and 8 for the hexagon jet with and without the shift, not 6
+and 7, and 11 in the south where the full model gives 10.
 
 | southern jet | deep wind over the wind above | L_d at the jet (km) | m after 150 to 200 days |
 |---|---|---|---|
