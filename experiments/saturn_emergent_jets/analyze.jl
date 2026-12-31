@@ -141,7 +141,7 @@ function analyze(prefix)
     heatmap!(ax, x, x, @lift(polar_map(pv($n), λ, φᶠ, 1, 45)[2]); colormap = :turbo,
              colorrange = polar_range, nan_color = :transparent)
     colsize!(fig.layout, 1, Relative(0.42))
-    record(i -> n[] = i, fig, prefix * ".mp4", 1:N; framerate = 12)
+    CairoMakie.record(i -> n[] = i, fig, prefix * ".mp4", 1:N; framerate = 12)
     return nothing
 end
 
