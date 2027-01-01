@@ -198,23 +198,35 @@ at about 117 m s⁻¹. That holds for another random seed, for starts from m = 6
 
 ### A decagon in the south
 
-**One 1,000-day run holds a hexagon in the north and a decagon in the south.** Its southern jet is a 150 m s⁻¹ Gaussian
-with σ = 1,400 km, over a deep wind half as strong. m = 10 leads from day 159 to the end. The north keeps the settings of
-the lasting hexagon. Runs with other random seeds, starts and nearby settings have still to show how robust this is.
+**Runs of 1,000 days hold a hexagon in the north and a decagon in the south, for a limited range of southern settings.** The
+north keeps the settings of the lasting hexagon. In the south, a 150 m s⁻¹ Gaussian jet lies over a weaker deep wind. Starts are
+from small noise unless given. The last column gives the wavenumber that leads over the last 100 days.
 
-| σ (km) | deep wind over the wind above | southern m over the last 100 days (share of wave power) | jet at the end (m s⁻¹) | rms v (m s⁻¹) |
-|---|---|---|---|---|
-| **1,400** | **0.5** | **10 (93%)** | **146** | **4.8** |
-| 1,250 | 0.5 | 12 (46%), unsettled | 139 | 7.2 |
-| 1,118 | 0.25 | 12 (50%), unsettled | 133 | 10.3 |
-| 1,400 | 1 | 15; 16 from an m = 10 start | 140; 141 | 10.4; 9.9 |
-| 1,250 | 1 | 17; 16 from an m = 10 start | 128; 126 | 14.5; 14.8 |
-| 1,118 | 1 | 18 | 115 | 17.5 |
+| σ (km) | deep wind over the wind above | start | southern m |
+|---|---|---|---|
+| **1,350**, **1,400**, **1,450** | **0.5** | noise | **10**, from day 146 to 161 on |
+| **1,400** | **0.45** | noise | **10**, from day 84 on |
+| 1,400 | 0.5 | m = 9; m = 11 | 9; 11, throughout |
+| 1,400 | 0.6 | noise, two seeds | 8 or 9 |
+| 1,400 | 0.6 | m = 10; m = 11 | 10, but mixed with m = 4 to 6 and 9; 11 |
+| 1,300 | 0.6 | noise | 6 |
+| 1,500 | 0.55 | noise | 9 |
+| 1,250 | 0.5 | noise | 12, unsettled |
+| 1,118 | 0.25 | noise | 12, unsettled |
+| 1,400 | 1 | noise; m = 10 | 15; 16 |
+| 1,250 | 1 | noise; m = 10 | 17; 16 |
+| 1,118 | 1 | noise | 18 |
+| **observed jet, L_d = 2,100 km there** | **0.75** | noise | **10**, from day 125 on |
 
-m = 6 leads in the north in all eight runs, with 67 to 79% of the wave power.
+m = 6 leads in the north in all of them. So all four runs from noise with a deep wind of 0.45 to 0.5 and σ within 50 km of 1,400 km
+choose ten sides, but ten is not the only steady state: nine and eleven also last when the run starts there.
 
-In the runs with MJ15's jet alone the decagon jet stays free of waves. In linear theory (L_d = 1,100 km, no relaxation) the observed jet,
-139 m s⁻¹ and 5.3° wide at half its height, is practically stable (at most 0.01 per day) for any deep wind from none to
+**With the observed southern jet** the decagon is weaker (rms v 3.3 m s⁻¹). Raising L_d over the whole southern hemisphere also makes
+its neighbours wavy: on day 1,000 the jet at 70°S has 6 sides and the edge near 42°S has 9. With L_d as in the north they stay
+nearly round.
+
+In the runs with MJ15's jet alone the decagon jet stays free of waves. In linear theory (L_d = 1,100 km, no
+relaxation) the observed jet, 139 m s⁻¹ and 5.3° wide at half its height, is practically stable (at most 0.01 per day) for any deep wind from none to
 the wind above. As in the north, where MJ15's jet is stronger than the observed one, `SATURN_SOUTH_JET_SPEED` puts a
 Gaussian jet in its place. The default latitude, 56.9°S, gives its circle the length it has on Saturn.
 
@@ -240,7 +252,7 @@ deformation radius to steady it, so its waves grow at 1.13 and 1.28 per day in l
 
 Measurements over days 900 to 1,000 support this. With the full deep wind, rms v in the deep layer is 85% of that in the upper
 layer (8.7 of 10.3 m s⁻¹ for m = 15, 12.5 of 14.7 for m = 17), and the deep jet ends faster than the upper one. In the decagon
-run the deep layer has almost no waves (0.03 m s⁻¹), and the upper jet keeps its width to within 3% (3,400 km at half its
+run the deep layer has almost no waves (0.03 m s⁻¹), and the upper jet keeps its width to about 3% (3,400 km at half its
 height, 3,300 at the start).
 
 **What a one-jet model gives.** It solves the upper level's equations over a deep wind held fixed, in a band of latitude.
@@ -260,6 +272,12 @@ and 7, and 11 in the south where the full model gives 10.
 `SATURN_SOUTH_LD_KM` sets L_d at the decagon jet by raising the static stability of the southern hemisphere alone, which leaves
 the winds in balance and the north as it is. Set `SATURN_SOUTH_JET_LATITUDE=55.5` with it, the observed latitude.
 Tested for 4 days on CPU at 0.5°, with 2,100 km and 0.75: balanced, no grid-scale noise, least static stability 0.72.
+
+**No sign of an error at the join of the grid's panels.** The Yin-Yang panels meet at the equator, where strong eddies can leak
+mass and so spin the planet up. In the m = 10 run (σ = 1,400 km, 0.5) and the m = 15 run, the planet-wide (solid-body) part of
+the change in the upper wind reaches 0.02 m s⁻¹ by day 100 and then stays there. The depth-mean flow has no jump at the
+equator above 0.03 mm s⁻¹. The narrow peak of the equatorial jet itself drops by 5.6 m s⁻¹ and levels off by day 200, with
+waves of 5 m s⁻¹ there.
 
 ### Tests with the observed winds
 
