@@ -21,11 +21,15 @@
 # | `SATURN_STIR_WIDTH`        | `1`     | it covers the degrees ℓ ± this                                   |
 # | `SATURN_STIR_POWER`        | `1e-4`  | energy injected per unit mass of the upper layer (W kg⁻¹)        |
 # | `SATURN_STIR_ZONAL`        | `false` | keep the zonally symmetric (m = 0) part of the stirring, which makes it exactly isotropic |
+# | `SATURN_EQUATOR_BOOST`     | `1`     | how many times more power the stirring has at the equator than far from it |
+# | `SATURN_EQUATOR_WIDTH`     | `10`    | latitude at which half of that excess is left (degrees)          |
 # | `SATURN_EDDY_DAMPING_DAYS` | `5`     | damping time of the departures from the zonal mean (`Inf`: none) |
 # | `SATURN_MEAN_DAMPING_DAYS` | `Inf`   | damping time of the zonal-mean wind (`Inf`: none)                |
 # | `SATURN_DEEP_DRAG_DAYS`    | `Inf`   | damping time of all winds in the lower layer only (`Inf`: none)  |
 # | `SATURN_DRAG_FREE_LATITUDE` | `0`    | no deep drag closer to the equator than this (degrees; `0`: drag everywhere) |
-# | `SATURN_DEEP_THINNING`     | `0`     | share of the lower layer's thickness that is gone at the poles, 0 to 0.9; it thins as exp(-γ sin²φ) |
+# | `SATURN_LAYER_KM`          | `2000`  | thickness of the upper layer (km); only the free surface feels it |
+# | `SATURN_DEEP_THICKNESS`    | `1`     | thickness of the lower layer at the equator, in thicknesses of the upper layer |
+# | `SATURN_DEEP_THINNING`     | `0`     | share of the lower layer's thickness that is gone at the poles, 0 to 0.98; it thins as exp(-γ sin²φ) |
 # | `SATURN_SPLIT_STEPS`       | `4`     | stir and damp once every so many time steps                      |
 # | `SATURN_SEED`              | `1234`  | seed of the stirring                                             |
 # | `SATURN_STOP_DAYS`         | `1000`  | run length (days), counted from the start of the first run       |
@@ -58,14 +62,18 @@ grid_name   = getenv("SATURN_GRID", "yinyang")
 wall        = getfloat("SATURN_WALL_LATITUDE", 80)
 Nφ          = getint("SATURN_NPHI", 360)
 L_d         = getfloat("SATURN_LD_KM", 1000) * kilometers
+layer_thickness = getfloat("SATURN_LAYER_KM", 2000) * kilometers
 stir_degree = getint("SATURN_STIR_DEGREE", 100)
 stir_width  = getint("SATURN_STIR_WIDTH", 1)
 stir_power  = getfloat("SATURN_STIR_POWER", 1e-4)
 stir_zonal  = parse(Bool, getenv("SATURN_STIR_ZONAL", false))
+equator_boost = getfloat("SATURN_EQUATOR_BOOST", 1)
+equator_width = getfloat("SATURN_EQUATOR_WIDTH", 10)
 eddy_days   = getfloat("SATURN_EDDY_DAMPING_DAYS", 5)
 mean_days   = getfloat("SATURN_MEAN_DAMPING_DAYS", Inf)
 deep_days   = getfloat("SATURN_DEEP_DRAG_DAYS", Inf)
 drag_free   = getfloat("SATURN_DRAG_FREE_LATITUDE", 0)
+deep_thickness = getfloat("SATURN_DEEP_THICKNESS", 1)
 deep_thinning = getfloat("SATURN_DEEP_THINNING", 0)
 split_steps = getint("SATURN_SPLIT_STEPS", 4)
 seed        = getint("SATURN_SEED", 1234)
@@ -91,33 +99,35 @@ const Ω = 2π / (10hours + 39minutes + 22.4seconds)
 const g = 10.44
 const f₀ = 2Ω * sind(74) # the latitude of FI17's channel
 
-# ## Two equal layers
+# ## Two layers
 #
-# Two z-levels of equal thickness h carry u, v and a buoyancy b, uniform at the start in each level.
+# Two z-levels, by default of equal thickness h, carry u, v and a buoyancy b, uniform at the start in each level.
 # Moving fluid through the interface stretches the layers as in a two-layer model in which each layer has the
 # deformation radius L_d, with L_d² = Δb h / (2 f²) and Δb = b₁ - b₂. FI17 use λ = 1/L_d = 10⁻³ km⁻¹. Since Δb is
 # uniform, L_d grows towards the equator as 1/f. Only the free surface feels the value of h. It has
 # to be large for a stable split-explicit scheme, and 2,000 km puts the free surface's own
 # deformation radius, √(2gh)/f, at 20,000 km.
 
-const h = 2000kilometers
+const h = layer_thickness
 const Δb = 2 * (f₀ * L_d)^2 / h
+const h_deep = deep_thickness * h # the lower layer, at the equator
 
 # Angular momentum is not conserved where the two panels of the Yin-Yang grid meet. With strong eddies that can exert a torque as large as
 # the drag on the jets. The latitude-longitude grid has no such joins. It ends at walls, and it needs a shorter time step.
 
-vertical = (halo = (5, 5, 5), radius, z = [-2h, -h, 0])
+vertical = (halo = (5, 5, 5), radius, z = [-h - h_deep, -h, 0])
 grid = panels ? YinYangGrid(arch; size = (3Nφ, Nφ, 2), vertical...) :
                 LatitudeLongitudeGrid(arch; size = (4Nφ, round(Int, 2wall / 90 * Nφ), 2), longitude = (-180, 180), latitude = (-wall, wall), vertical...)
 
 # If the lower layer is thinner towards the poles, fluid that moves poleward in it is squeezed, which acts as an extra β in that layer
-# alone. FI17 need such a β for a polar jet as strong as Saturn's. With a thickness h exp(-γ sin²φ) it is 2γ sin²φ times the
+# alone. FI17 need such a β for a polar jet as strong as Saturn's. With a thickness that falls as exp(-γ sin²φ) it is 2γ sin²φ times the
 # planetary β. With γ = 1.6, which leaves a fifth of the thickness at the poles, that is 1.6 times the planetary one at 45° and 3 times at 74°,
-# where FI17 use 8.8. The lower layer's own deformation radius shrinks as the square root of its thickness.
+# where FI17 use 8.8. The lower layer's own deformation radius shrinks as the square root of its thickness. Where that layer is much thinner than
+# the upper one, it hardly acts on it, so a strong effect needs a lower layer that is thicker than the upper one at low latitudes.
 
 const γ = -log(1 - deep_thinning)
 if deep_thinning > 0
-    grid = ImmersedBoundaryGrid(grid, PartialCellBottom((λ, φ) -> -h * (1 + exp(-γ * sind(φ)^2)), 0.05))
+    grid = ImmersedBoundaryGrid(grid, PartialCellBottom((λ, φ) -> -h - h_deep * exp(-γ * sind(φ)^2), 0.01))
 end
 
 # The time step resolves internal gravity waves, at most as fast as f₀ L_d, on a wind of up to
@@ -125,7 +135,7 @@ end
 
 Δx_min = radius * deg2rad(90 / Nφ) * cosd(panels ? 47 : wall - 45 / Nφ)
 Δt = getfloat("SATURN_DT", 0.5 * Δx_min / (f₀ * L_d + 200))
-substeps = max(5, ceil(Int, 2Δt * sqrt(2g * h) / (0.7 * Δx_min)))
+substeps = max(5, ceil(Int, 2Δt * sqrt(g * (h + h_deep)) / (0.7 * Δx_min)))
 free_surface = SplitExplicitFreeSurface(; substeps, gravitational_acceleration = g, extend_halos = false)
 
 # Vertical advection is centred, because upwinding between two levels would mix the stratification away.
@@ -179,10 +189,19 @@ panels && add_conservation_fixer!(simulation)
 
 # On the latitude-longitude grid the stirring fades out over the last 5° before the walls, so that it pushes nothing through them.
 
-fade(λ, φ) = sind(90 * clamp((wall - abs(φ)) / 5, 0, 1))^2
+fade(φ) = panels ? 1.0 : sind(90 * clamp((wall - abs(φ)) / 5, 0, 1))^2
 
-stirring = RingForcing(grid; forcing_wavenumber = stir_degree, width = stir_width, envelope = panels ? nothing : fade,
-                       energy_injection_rate = stir_power, rng = Xoshiro(hash((seed, restart))))
+# It can be stronger near the equator. Liu & Schneider (2010) argue that there convection excites Rossby waves most, and that the waves that leave
+# the equator make its jet. The power far from the equator stays `SATURN_STIR_POWER`, so the planet's mean power, which `RingForcing` takes, grows.
+
+power_profile(φ) = 1 + (equator_boost - 1) * 2.0^(-(φ / equator_width)^2)
+stirring_envelope(λ, φ) = fade(φ) * sqrt(power_profile(φ))
+
+latitudes = -90:0.01:90
+mean_power = stir_power * sum(φ -> power_profile(φ) * cosd(φ), latitudes) / sum(cosd, latitudes)
+
+stirring = RingForcing(grid; forcing_wavenumber = stir_degree, width = stir_width, envelope = panels && equator_boost == 1 ? nothing : stirring_envelope,
+                       energy_injection_rate = mean_power, rng = Xoshiro(hash((seed, restart))))
 
 stir_zonal || let column = 1
     for ℓ in max(1, stir_degree - stir_width):(stir_degree + stir_width)
@@ -392,7 +411,7 @@ end
 
 add_callback!(simulation, progress, TimeInterval(10days))
 
-@info @sprintf("%s: L_d = %.0f km, %sstirring at ℓ = %d ± %d (%.0f km) with %.1e W/kg, eddies damped over %g days, zonal-mean wind over %g days, deep winds over %g days beyond %g° latitude, deep layer thinned by %g at the poles, Δt = %.0f s, %d substeps, stir every %d steps",
-               summary(grid), L_d / 1e3, stir_zonal ? "isotropic " : "", stir_degree, stir_width, 2π * radius / stir_degree / 1e3, stir_power, eddy_days, mean_days, deep_days, drag_free, deep_thinning, Δt, substeps, split_steps)
+@info @sprintf("%s: L_d = %.0f km, %sstirring at ℓ = %d ± %d (%.0f km) with %.1e W/kg (%g times that at the equator, down to half the excess at %g°), eddies damped over %g days, zonal-mean wind over %g days, deep winds over %g days beyond %g° latitude, deep layer %g times as thick as the upper one and thinned by %g at the poles, Δt = %.0f s, %d substeps, stir every %d steps",
+               summary(grid), L_d / 1e3, stir_zonal ? "isotropic " : "", stir_degree, stir_width, 2π * radius / stir_degree / 1e3, stir_power, equator_boost, equator_width, eddy_days, mean_days, deep_days, drag_free, deep_thickness, deep_thinning, Δt, substeps, split_steps)
 
 run!(simulation)

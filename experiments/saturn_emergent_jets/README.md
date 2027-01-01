@@ -100,6 +100,14 @@ All are stirred at ℓ = 60 (6,100 km) with 10⁻⁴ W kg⁻¹ for 2,000 days, 1
 | ll_flat | uniform | the same | what does the thinning do? |
 | ll_uniform | thinned by 0.8 | everything but the zonal-mean buoyancy, 1,000 days | what does the drag do? This is the damping that worked best in the quasi-geostrophic model |
 
+Next, from "Closer jets need a deep layer that is thick where it slopes", with `SATURN_LAYER_KM=500`, 4 × 10⁻⁴ W kg⁻¹, 500-day damping of everything but the zonal-mean buoyancy, and a deep layer 10 times as thick as the
+upper one at the equator and as thick at the poles:
+
+| case | stirring at the equator | question |
+|---|---|---|
+| ll_thick | as elsewhere | are the jets as close as Saturn's? |
+| ll_thick_equator | 5 times the power, half the excess at 10° | does a strong, wide equatorial jet form? |
+
 If one of them comes close to Saturn, it has to be repeated at 0.25°, which takes about eight times as long, and with stirring at ℓ = 120.
 
 If all the energy went upscale and none were lost to the grid or to buoyancy, the root-mean-square wind √(ε/μ), with ε the power averaged over both layers and μ the damping
@@ -218,11 +226,50 @@ been repeated with another seed for 4,000 days: it keeps 5 jets, 16° apart, wit
   and not a prediction. [Thomson and McIntyre (2016)](https://doi.org/10.1175/JAS-D-14-0370.1) (not read in full) get steady, nearly straight jets on Jupiter by prescribing jets in the deep layer instead.
 - **The strong, wide equatorial jet needs a deep drag that spares the equator.** In the general circulation model of [Liu and Schneider (2010)](https://doi.org/10.1175/2010JAS3492.1),
   Saturn gets an eastward equatorial jet of about 230 m s⁻¹ with a drag of 1/(100 days) poleward of 33° only, and their Jupiter
-  gets none when the same drag acts everywhere. `SATURN_DEEP_DRAG_DAYS` and `SATURN_DRAG_FREE_LATITUDE` do this here. No long run has used them.
+  gets none when the same drag acts everywhere. `SATURN_DEEP_DRAG_DAYS` and `SATURN_DRAG_FREE_LATITUDE` do this here.
 
 `SATURN_DEEP_THINNING` thins the lower layer of the planet model as exp(-γ sin²φ), which gives it an extra β of 2γ sin²φ times the planetary one. With
-0.8, a fifth of the layer is left at the poles, and the extra β at 45° is 1.6 times the planetary one, or 6 × 10⁻¹² m⁻¹ s⁻¹, less than half of FI17's value. The thinner
-layer also carries less momentum there. So the planet need not behave as the quasi-geostrophic model does.
+0.8, a fifth of the layer is left at the poles, and the extra β at 45° is 1.6 times the planetary one, or 6 × 10⁻¹² m⁻¹ s⁻¹.
+
+### The first run with both (ll_saturnlike)
+
+It ran for 2,000 days at 0.5° between walls at ±80°. At most 0.06 m s⁻¹ of rotation had to be removed.
+
+| | Saturn | ll_saturnlike, days 1,900 to 2,000 |
+|---|---|---|
+| rms of the zonal-mean wind beyond 30° of latitude (Saturn to 80°) | 59 m s⁻¹ | 66 m s⁻¹ |
+| eastward jets beyond 15° | 84 to 144 m s⁻¹, about 14° apart | 82 to 158 m s⁻¹, 20 to 30° apart |
+| equatorial jet, upper layer | 385 m s⁻¹, wide | 107 m s⁻¹, narrow, over a westward wind as strong in the lower layer |
+| south of 60°S | two eastward jets | westward everywhere, to -145 m s⁻¹ |
+
+The jets have kept their latitudes since day 800, after two mergers, and the eddies have kept their energy since day 1,000. The jets still strengthen, by 2% in the rms wind in the last 200 days.
+So the speed is right away from the equator, the spacing and the equatorial jet are not.
+
+### Closer jets need a deep layer that is thick where it slopes
+
+The quasi-geostrophic runs above have layers of equal thickness, but a layer that has thinned to a fifth hardly acts on the one above. With the thickness that the
+slope implies at 45° (L_d = 1,360 km there):
+
+| lower / upper thickness | extra β (10⁻¹² m⁻¹ s⁻¹) | power (W kg⁻¹) | damping | distance | rms wind | eastward jets |
+|---|---|---|---|---|---|---|
+| 1 | 6.5 | 10⁻⁴ | deep drag, 500 days | 20° | 42 | 79 |
+| 1 | 14.4 | 10⁻⁴ | deep drag, 500 days | 16° | 43 | 69 |
+| 1 | 14.4 | 10⁻⁴ | 500 days | 16° | 30 | 55 |
+| 1 | 25 | 2 × 10⁻⁴ | 500 days | 16° | 43 | 81 |
+| 0.3 | 9.2 | 10⁻⁴ | 1,000 days | 26° | 58 | 111 |
+| 0.17 | 14.4 | 10⁻⁴ | 1,000 days | 26° | 62 | 114 |
+| 0.17 | 14.4 | 10⁻⁴ | 500 days | 26° | 43 | 82 |
+| 2 | 12 | 2 × 10⁻⁴ | 1,000 days | 20° | 49 | 89 |
+| 3.2 | 9.2 | 2 × 10⁻⁴ | 1,000 days | 16° | 40 | 68 |
+| 3.2 | 9.2 | 4 × 10⁻⁴ | 500 days | 16° | 40, steady | 70 |
+| 5 | 14.4 | 4 × 10⁻⁴ | 1,000 days | 16° | 48 | 80 |
+
+So more thinning alone would not help. A lower layer 10 times as thick as the upper one at the equator and as thick at the poles
+(`SATURN_DEEP_THICKNESS=10`, `SATURN_DEEP_THINNING=0.9`) has the values of the two cases with 3.2 at 45°. `SATURN_LAYER_KM=500` keeps its free surface as slow as now.
+It can also hold the westward momentum that a strong equatorial jet in the upper layer leaves behind.
+
+For the equatorial jet, `SATURN_EQUATOR_BOOST` makes the stirring stronger near the equator, where Liu and Schneider (2010) find that convection excites
+most Rossby waves. These options have run for 10 to 20 days on a coarse grid on CPU.
 
 ## Running
 
