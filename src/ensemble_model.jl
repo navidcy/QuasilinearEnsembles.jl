@@ -308,7 +308,7 @@ function update_state!(model::HydrostaticFreeSurfaceModel{<:QuasiAdamsBashforth2
     fill_halo_regions!(model.tracers, model.clock, fields(model))
     @apply_regionally begin
         surface_params = surface_kernel_parameters(grid)
-        update_vertical_velocities!(model.velocities, grid, model, parameters=surface_params)
+        update_vertical_velocities!(model.velocities, model.vertical_coordinate, grid, model, parameters=surface_params)
     end
 
     return nothing
