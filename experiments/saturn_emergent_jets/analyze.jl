@@ -17,6 +17,8 @@
 
 using Oceananigans
 using Oceananigans.Units
+using Oceananigans.Architectures: on_architecture
+using Oceananigans.Operators: Δzᶜᶜᶜ
 using CairoMakie
 using CUDA # to read the grids saved by a run on a GPU
 using FFTW
@@ -79,10 +81,14 @@ function analyze(prefix)
         @info @sprintf("  on the jet at %.0f°: m = %d with %.0f%% of the power in m ≤ %d", φ[j], m, share[m, J], m_max)
     end
 
-    ## Upper-layer potential vorticity for small interface displacements: f + ζ₁ - f (b₁ + b₂ + Δb) / Δb
-    Δb = mean(level(:b, 1, 2) .- level(:b, 1, 1))
+    ## Upper-layer potential vorticity for small interface displacements: f + ζ₁ - f (b₁′ + r b₂′) / Δb, where b′ is the change since
+    ## the start, when each layer is uniform, and r is the lower layer's thickness over the upper one's
+    b₁, b₂ = mean(level(:b, 1, 2)), mean(level(:b, 1, 1))
+    Δb = b₁ - b₂
+    grid = on_architecture(CPU(), fields.ζ.grid)
+    r = [Δzᶜᶜᶜ(1, j, 1, grid) / Δzᶜᶜᶜ(1, j, 2, grid) for j in eachindex(φᶠ)]'
     f = 2Ω .* sind.(φᶠ)'
-    pv(n) = 1e4 .* (f .+ level(:ζ, n, 2) .- f .* (level(:b, n, 2) .+ level(:b, n, 1) .+ Δb) ./ Δb)
+    pv(n) = 1e4 .* (f .+ level(:ζ, n, 2) .- f .* (level(:b, n, 2) .- b₁ .+ r .* (level(:b, n, 1) .- b₂)) ./ Δb)
     N = length(tᶠ)
 
     fig = Figure(size = (1700, 1000), fontsize = 15)
