@@ -159,7 +159,7 @@ function polar_map(q, λ, φ, s, edge; pixels = 600)
     image = fill(NaN, pixels, pixels)
     for j in 1:pixels, i in 1:pixels
         r = hypot(x[i], x[j])
-        r > r_max && continue
+        (r > r_max || 90 - r > maximum(abs, φ) + φ[2] - φ[1]) && continue # nothing beyond the walls
         longitude = s * atand(x[i], -x[j])
         i′ = mod(round(Int, (longitude - λ[1]) / (λ[2] - λ[1])), length(λ)) + 1
         j′ = clamp(round(Int, (s * (90 - r) - φ[1]) / (φ[2] - φ[1])) + 1, 1, length(φ))
